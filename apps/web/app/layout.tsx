@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Surf - Local Developer Internet Search",
-  description: "Privacy-first hybrid search across developer communities"
+  title: "Surf - Local Developer Search",
+  description: "Privacy-first personal search engine and opportunity intelligence for the developer internet"
 };
 
 type RootLayoutProps = {

@@ -4,17 +4,47 @@ const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: [
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI"',
+          "Roboto",
+          '"Helvetica Neue"',
+          "Arial",
+          "sans-serif"
+        ],
+        mono: [
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "Monaco",
+          "Consolas",
+          '"Liberation Mono"',
+          '"Courier New"',
+          "monospace"
+        ]
+      },
       colors: {
-        bg: "#0b0f14",
-        panel: "#101923",
-        panelAlt: "#132030",
-        accent: "#4dd8ff",
-        accentAlt: "#ffb454",
-        text: "#d7e3f0",
-        muted: "#8ba0b6"
+        surf: {
+          bg: "#fafafa",
+          surface: "#ffffff",
+          panel: "#f4f4f5",
+          border: "#e4e4e7",
+          borderSubtle: "#f1f1f4",
+          text: "#09090b",
+          textSecondary: "#52525b",
+          textMuted: "#71717a",
+          textSubtle: "#a1a1aa",
+          accent: "#2563eb",
+          accentHover: "#1d4ed8",
+          accentLight: "#eff6ff"
+        }
       },
       boxShadow: {
-        neon: "0 0 0 1px rgba(77,216,255,0.24), 0 0 24px rgba(77,216,255,0.1)"
+        subtle: "0 1px 2px 0 rgba(0, 0, 0, 0.04)",
+        elevated: "0 4px 12px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.04)",
+        command: "0 16px 40px 0 rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.06)"
       }
     }
   },

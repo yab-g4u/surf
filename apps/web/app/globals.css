@@ -1,11 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 :root {
-  --bg: #0b0f14;
-  --panel: #101923;
-  --panel-alt: #132030;
-  --accent: #4dd8ff;
-  --accent-alt: #ffb454;
-  --text: #d7e3f0;
-  --muted: #8ba0b6;
+  --bg-primary: #fafafa;
+  --bg-surface: #ffffff;
+  --border-subtle: #e4e4e7;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent: #2563eb;
 }
 
 * {
@@ -17,30 +21,50 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background:
-    radial-gradient(circle at 20% 10%, rgba(77, 216, 255, 0.08), transparent 35%),
-    radial-gradient(circle at 85% 0%, rgba(255, 180, 84, 0.08), transparent 42%),
-    linear-gradient(180deg, #0a0e13 0%, #0b0f14 100%);
-  color: var(--text);
-  font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  color: inherit;
+/* Custom scrollbars for clean developer feel */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.fade-in {
-  animation: fadeIn 0.32s ease-out;
+::-webkit-scrollbar-track {
+  background: transparent;
 }
 
+::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+/* Clean animations */
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Keyboard selection highlight */
+::selection {
+  background-color: #dbeafe;
+  color: #1e3a8a;
 }

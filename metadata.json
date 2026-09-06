@@ -1,0 +1,8 @@
+{
+  "name": "Surf - Local Developer Search",
+  "description": "Privacy-first personal search engine and opportunity intelligence for the developer internet",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

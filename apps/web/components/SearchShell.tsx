@@ -1,11 +1,78 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Search,
+  Sparkles,
+  Compass,
+  Bookmark,
+  Newspaper,
+  Users,
+  FolderGit2,
+  Share2,
+  HardDrive,
+  Sliders,
+  X,
+  ArrowRight,
+  Shield,
+  Clock,
+  ExternalLink,
+  ChevronRight,
+  Menu,
+  Layers,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle
+} from "lucide-react";
 import { ResultCard } from "./ResultCard";
-import { SearchResponse, SearchResult } from "./types";
+import { AskSurfView } from "./AskSurfView";
+import { OpportunityRadar } from "./OpportunityRadar";
+import { SurfDigest } from "./SurfDigest";
+import { SavedView } from "./SavedView";
+import { PeopleView } from "./PeopleView";
+import { ProjectsView } from "./ProjectsView";
+import { RelationshipGraph } from "./RelationshipGraph";
+import { SourceManagement } from "./SourceManagement";
+import { CommandPalette } from "./CommandPalette";
+import { LocalFirstPopover } from "./LocalFirstPopover";
+import { PersonalizationModal } from "./PersonalizationModal";
+import {
+  CategoryType,
+  InterpretedChip,
+  PlatformType,
+  SavedItem,
+  SearchResponse,
+  SearchResult,
+  TemporalIntentInfo
+} from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000";
-const PLATFORMS = ["all", "reddit", "telegram", "x", "devpost", "linkedin"] as const;
+const PLATFORMS = [
+  { id: "all", label: "All Sources" },
+  { id: "reddit", label: "Reddit" },
+  { id: "telegram", label: "Telegram" },
+  { id: "devpost", label: "Devpost" },
+  { id: "x", label: "X" },
+  { id: "linkedin", label: "LinkedIn" },
+  { id: "github", label: "GitHub" }
+] as const;
+
+const CATEGORIES: { id: CategoryType; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "opportunity", label: "Opportunities" },
+  { id: "discussion", label: "Discussions" },
+  { id: "project", label: "Projects" },
+  { id: "person", label: "People" },
+  { id: "topic", label: "Topics" }
+];
+
+const HERO_EXAMPLES = [
+  "AI internships I can still apply to",
+  "Hackathons closing this week",
+  "Remote AI jobs in East Africa",
+  "Hackathons with at least two weeks left",
+  "People building AI agents",
+  "Local LLM performance benchmarks"
+];
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState<T>(value);
@@ -17,81 +84,198 @@ function useDebounced<T>(value: T, delayMs: number): T {
 }
 
 export function SearchShell() {
-  const [query, setQuery] = useState("AI engineer Ethiopia");
-  const [platform, setPlatform] = useState<(typeof PLATFORMS)[number]>("all");
+  const [activeTab, setActiveTab] = useState<
+    "search" | "ask" | "radar" | "saved" | "digest" | "people" | "projects" | "graph" | "sources"
+  >("search");
+
+  // Search State
+  const [query, setQuery] = useState("");
+  const [platform, setPlatform] = useState<string>("all");
+  const [category, setCategory] = useState<CategoryType>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "closing_soon" | "this_week" | "this_month" | "remote">("all");
+  const [groupByUrgency, setGroupByUrgency] = useState<boolean>(false);
+  const [temporalIntent, setTemporalIntent] = useState<TemporalIntentInfo | null>(null);
+  const [sortBy, setSortBy] = useState<"relevance" | "latest">("relevance");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [total, setTotal] = useState(0);
+  const [interpretedChips, setInterpretedChips] = useState<InterpretedChip[]>([]);
+  const [removedChipIds, setRemovedChipIds] = useState<Set<string>>(new Set());
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [sortBy, setSortBy] = useState<"relevance" | "latest">("relevance");
-  const [page, setPage] = useState(1);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Command palette & Local Popover
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isLocalPopoverOpen, setIsLocalPopoverOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+  // User Personalization
+  const [userRole, setUserRole] = useState("AI Engineer");
+  const [userLocation, setUserLocation] = useState("Addis Ababa, Ethiopia");
+  const [userInterests, setUserInterests] = useState<string[]>([
+    "AI",
+    "Python",
+    "Remote",
+    "Africa",
+    "Ethiopia",
+    "Hackathons",
+    "Agents"
+  ]);
+  const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
+
+  // Saved items
+  const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
+
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const debouncedQuery = useDebounced(query, 250);
-
-  const effectiveQuery = useMemo(() => {
-    if (platform === "all") {
-      return debouncedQuery;
-    }
-    return `platform:${platform} ${debouncedQuery}`.trim();
-  }, [debouncedQuery, platform]);
-
+  // Load from localStorage on mount
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "/") {
-        event.preventDefault();
-        inputRef.current?.focus();
+    try {
+      const storedSaved = localStorage.getItem("surf_saved_items");
+      if (storedSaved) {
+        setSavedItems(JSON.parse(storedSaved));
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
+      const storedInterests = localStorage.getItem("surf_user_interests");
+      if (storedInterests) {
+        setUserInterests(JSON.parse(storedInterests));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistSavedItems = (items: SavedItem[]) => {
+    setSavedItems(items);
+    try {
+      localStorage.setItem("surf_saved_items", JSON.stringify(items));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSaveToggle = (result: SearchResult, collection: string) => {
+    const existing = savedItems.findIndex((s) => s.id === result.id);
+    if (existing >= 0) {
+      persistSavedItems(savedItems.filter((s) => s.id !== result.id));
+    } else {
+      const newItem: SavedItem = {
+        id: result.id,
+        result,
+        savedAt: new Date().toISOString(),
+        collection: collection || "Research"
+      };
+      persistSavedItems([...savedItems, newItem]);
+    }
+  };
+
+  const handleRemoveSavedItem = (id: string) => {
+    persistSavedItems(savedItems.filter((s) => s.id !== id));
+  };
+
+  const handleUpdateNotes = (id: string, notes: string) => {
+    persistSavedItems(
+      savedItems.map((s) => (s.id === id ? { ...s, notes } : s))
+    );
+  };
+
+  const handleUpdateInterests = (interests: string[]) => {
+    setUserInterests(interests);
+    try {
+      localStorage.setItem("surf_user_interests", JSON.stringify(interests));
+    } catch {
+      // ignore
+    }
+  };
+
+  const savedIds = useMemo(() => new Set(savedItems.map((s) => s.id)), [savedItems]);
+
+  const debouncedQuery = useDebounced(query, 180);
+
+  // Global Keyboard Shortcuts (⌘K, /, arrows)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+      } else if (
+        e.key === "/" &&
+        document.activeElement !== inputRef.current &&
+        activeTab === "search" &&
+        !isCommandOpen
+      ) {
+        e.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
-      }
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, pagedResults.length - 1)));
-      }
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setSelectedIndex((prev) => Math.max(prev - 1, 0));
-      }
-      if (event.key === "Enter") {
-        const selected = pagedResults[selectedIndex];
-        if (selected) {
-          window.open(selected.url, "_blank", "noopener,noreferrer");
+      } else if (activeTab === "search" && !isCommandOpen) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, results.length - 1)));
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setSelectedIndex((prev) => Math.max(prev - 1, 0));
+        } else if (e.key === "Enter" && document.activeElement !== inputRef.current) {
+          const selected = results[selectedIndex];
+          if (selected) {
+            window.open(selected.url, "_blank", "noopener,noreferrer");
+          }
         }
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeTab, isCommandOpen, results, selectedIndex]);
 
+  // Execute Search
   useEffect(() => {
-    if (!effectiveQuery.trim()) {
-      setResults([]);
-      setTotal(0);
-      return;
-    }
-
     const controller = new AbortController();
 
     async function runSearch() {
-      setLoading(true);
-      try {
-        const response = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(effectiveQuery)}`, {
-          signal: controller.signal
-        });
-        if (!response.ok) {
-          throw new Error(`Search failed: ${response.status}`);
-        }
-        const payload = (await response.json()) as SearchResponse;
-        setResults(payload.results);
-        setTotal(payload.total);
-        setSelectedIndex(0);
-      } catch {
+      if (!debouncedQuery.trim() && category === "all" && platform === "all") {
         setResults([]);
         setTotal(0);
+        setInterpretedChips([]);
+        setHasSearched(false);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setHasSearched(true);
+
+      try {
+        const params = new URLSearchParams();
+        if (debouncedQuery.trim()) {
+          params.set("q", debouncedQuery.trim());
+        }
+        if (category !== "all") {
+          params.set("category", category);
+        }
+        if (platform !== "all") {
+          params.set("platform", platform);
+        }
+        if (statusFilter !== "all") {
+          params.set("status", statusFilter);
+        }
+        params.set("personalize", personalizationEnabled ? "true" : "false");
+        if (userInterests.length > 0) {
+          params.set("interests", userInterests.join(","));
+        }
+
+        const res = await fetch(`/api/search?${params.toString()}`, {
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error("Search failed");
+        const data: SearchResponse = await res.json();
+        setResults(data.results || []);
+        setTotal(data.total || 0);
+        setInterpretedChips(data.interpretedChips || []);
+        setTemporalIntent(data.temporalIntent || null);
+        setSelectedIndex(0);
+      } catch {
+        // ignore abort
       } finally {
         setLoading(false);
       }
@@ -99,7 +283,7 @@ export function SearchShell() {
 
     runSearch();
     return () => controller.abort();
-  }, [effectiveQuery]);
+  }, [debouncedQuery, category, platform, statusFilter, personalizationEnabled, userInterests]);
 
   const sortedResults = useMemo(() => {
     if (sortBy === "latest") {
@@ -112,98 +296,768 @@ export function SearchShell() {
     return results;
   }, [results, sortBy]);
 
-  const pageSize = 10;
-  const pagedResults = sortedResults.slice((page - 1) * pageSize, page * pageSize);
-  const maxPage = Math.max(1, Math.ceil(sortedResults.length / pageSize));
+  const hasOpportunities = useMemo(() => {
+    return (
+      results.some((r) => !!r.opportunity) ||
+      category === "opportunity" ||
+      (temporalIntent?.isTemporalQuery ?? false)
+    );
+  }, [results, category, temporalIntent]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [effectiveQuery, sortBy]);
+  const urgencyGroups = useMemo(() => {
+    if (!groupByUrgency) return null;
+    const closingSoon: SearchResult[] = [];
+    const open: SearchResult[] = [];
+    const unclear: SearchResult[] = [];
+    const closed: SearchResult[] = [];
+    const other: SearchResult[] = [];
+
+    for (const r of sortedResults) {
+      if (!r.opportunity) {
+        other.push(r);
+        continue;
+      }
+      if (r.opportunity.status === "CLOSING_SOON") {
+        closingSoon.push(r);
+      } else if (r.opportunity.status === "OPEN" || r.opportunity.status === "ROLLING") {
+        open.push(r);
+      } else if (r.opportunity.status === "UNKNOWN" || r.opportunity.deadline_year_unclear) {
+        unclear.push(r);
+      } else if (r.opportunity.status === "CLOSED") {
+        closed.push(r);
+      } else {
+        other.push(r);
+      }
+    }
+
+    return { closingSoon, open, unclear, closed, other };
+  }, [sortedResults, groupByUrgency]);
+
+  const handleSelectExample = (example: string) => {
+    setQuery(example);
+    setActiveTab("search");
+    inputRef.current?.focus();
+  };
+
+  const handleRemoveChip = (chip: InterpretedChip) => {
+    setRemovedChipIds((prev) => new Set([...prev, chip.id]));
+    const regex = new RegExp(`\\b${chip.value}\\b`, "gi");
+    setQuery((prev) => prev.replace(regex, "").replace(/\s+/g, " ").trim());
+  };
+
+  const navItems = [
+    { id: "search", label: "Search", icon: Search, badge: null },
+    { id: "ask", label: "Ask Surf", icon: Sparkles, badge: "AI" },
+    { id: "radar", label: "Radar", icon: Compass, badge: "Feed" },
+    { id: "saved", label: "Saved", icon: Bookmark, badge: savedItems.length || null },
+    { id: "digest", label: "Digest", icon: Newspaper, badge: null },
+    { id: "people", label: "People", icon: Users, badge: null },
+    { id: "projects", label: "Projects", icon: FolderGit2, badge: null },
+    { id: "graph", label: "Graph", icon: Share2, badge: null },
+    { id: "sources", label: "Sources", icon: HardDrive, badge: null }
+  ] as const;
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-4 py-10 sm:px-8">
-      <section className="mb-8 rounded-2xl border border-white/10 bg-panel/70 p-5 backdrop-blur">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold">Surf</h1>
-            <p className="text-sm text-muted">Hybrid local search for the developer internet</p>
-          </div>
-          <div className="rounded-lg border border-accent/30 bg-accent/10 px-2 py-1 text-xs text-accent">
-            local-first
-          </div>
-        </div>
-
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search people, jobs, hackathons, discussions..."
-          className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-text outline-none ring-accent transition focus:border-accent focus:ring-1"
-        />
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {PLATFORMS.map((option) => (
-            <button
-              key={option}
-              onClick={() => setPlatform(option)}
-              className={`rounded-full border px-3 py-1 text-xs uppercase tracking-wide ${
-                option === platform
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-white/15 bg-white/5 text-muted hover:text-text"
-              }`}
-            >
-              {option}
-            </button>
-          ))}
-
-          <select
-            value={sortBy}
-            onChange={(event) => setSortBy(event.target.value as "relevance" | "latest")}
-            className="ml-auto rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs text-text"
+    <div className="min-h-screen bg-[#fafafa] text-zinc-900 flex flex-col antialiased">
+      {/* Top Application Header */}
+      <header className="sticky top-0 z-40 h-14 border-b border-zinc-200/80 bg-white/90 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between">
+        {/* Left: Brand mark */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="md:hidden p-1 text-zinc-500 hover:text-zinc-900"
           >
-            <option value="relevance">Relevance</option>
-            <option value="latest">Latest</option>
-          </select>
-        </div>
+            <Menu className="h-5 w-5" />
+          </button>
 
-        <div className="mt-3 flex items-center justify-between text-xs text-muted">
-          <span>{loading ? "Searching..." : `${total} results`}</span>
-          <span>/ focus, arrows navigate, Enter open, Ctrl/Cmd+K</span>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        {pagedResults.map((result, idx) => (
-          <ResultCard key={result.id} result={result} selected={selectedIndex === idx} />
-        ))}
-
-        {!loading && pagedResults.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/20 bg-panel/40 p-8 text-center text-sm text-muted">
-            No results yet. Run indexing from the API or CLI and try again.
+          <div
+            onClick={() => {
+              setActiveTab("search");
+              setQuery("");
+            }}
+            className="cursor-pointer flex items-center gap-2.5 select-none"
+          >
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white font-bold text-sm tracking-tighter shadow-subtle">
+              S
+            </div>
+            <span className="font-semibold tracking-tight text-zinc-900 text-base">
+              Surf
+            </span>
           </div>
-        ) : null}
-      </section>
 
-      <section className="mt-6 flex items-center justify-between text-xs text-muted">
-        <button
-          onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-          disabled={page <= 1}
-          className="rounded-lg border border-white/10 px-3 py-1 disabled:opacity-40"
+          {/* Local indicator badge */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setIsLocalPopoverOpen(!isLocalPopoverOpen)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-mono text-zinc-600 hover:border-zinc-300 hover:bg-zinc-100 transition"
+              title="Click to view Local-First guarantees"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span>Local</span>
+            </button>
+            <LocalFirstPopover
+              isOpen={isLocalPopoverOpen}
+              onClose={() => setIsLocalPopoverOpen(false)}
+            />
+          </div>
+        </div>
+
+        {/* Center / Quick mode buttons */}
+        <div className="hidden sm:flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-100/70 p-0.5 text-xs font-medium text-zinc-600">
+          <button
+            type="button"
+            onClick={() => setActiveTab("search")}
+            className={`rounded-md px-3 py-1 transition ${
+              activeTab === "search"
+                ? "bg-white text-zinc-950 font-semibold shadow-subtle"
+                : "hover:text-zinc-900"
+            }`}
+          >
+            Search
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("ask")}
+            className={`rounded-md px-3 py-1 transition ${
+              activeTab === "ask"
+                ? "bg-white text-zinc-950 font-semibold shadow-subtle"
+                : "hover:text-zinc-900"
+            }`}
+          >
+            Ask Surf
+          </button>
+        </div>
+
+        {/* Right tools: Command palette & Personalization */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsCommandOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-500 hover:border-zinc-300 hover:text-zinc-800 transition shadow-subtle"
+            title="Open command palette"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline font-mono text-[11px]">⌘K</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsProfileOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 hover:border-zinc-300 hover:text-zinc-900 transition shadow-subtle"
+            title="Configure profile and interest weights"
+          >
+            <Sliders className="h-3.5 w-3.5 text-zinc-500" />
+            <span className="hidden sm:inline">Profile</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Layout: Compact Sidebar + Content Container */}
+      <div className="flex-1 flex w-full max-w-7xl mx-auto">
+        {/* Compact Sidebar */}
+        <aside
+          className={`fixed inset-y-0 left-0 z-30 w-56 transform border-r border-zinc-200 bg-white p-3 pt-16 transition-transform duration-200 ease-in-out md:static md:translate-x-0 md:pt-4 md:block shrink-0 ${
+            isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
         >
-          Prev
-        </button>
-        <span>
-          Page {page} / {maxPage}
-        </span>
-        <button
-          onClick={() => setPage((prev) => Math.min(maxPage, prev + 1))}
-          disabled={page >= maxPage}
-          className="rounded-lg border border-white/10 px-3 py-1 disabled:opacity-40"
-        >
-          Next
-        </button>
-      </section>
-    </main>
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id as any);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs transition font-medium ${
+                    isActive
+                      ? "bg-zinc-100 text-zinc-950 font-semibold"
+                      : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 ${
+                        isActive ? "text-zinc-900" : "text-zinc-400"
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+
+                  {item.badge !== null && (
+                    <span className="rounded bg-zinc-200/70 px-1.5 py-0.2 text-[10px] font-mono text-zinc-700">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Sidebar Footer */}
+          <div className="mt-8 border-t border-zinc-100 pt-4 px-2">
+            <div className="text-[11px] text-zinc-400 space-y-1">
+              <div className="flex items-center justify-between">
+                <span>Database</span>
+                <span className="font-mono text-zinc-600">SQLite</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Retrieval</span>
+                <span className="font-mono text-zinc-600">BM25 + RRF</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Index status</span>
+                <span className="text-emerald-600 font-medium">Ready</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Mobile menu backdrop */}
+        {isMobileMenuOpen && (
+          <div
+            className="fixed inset-0 z-20 bg-black/20 md:hidden"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
+        )}
+
+        {/* Main Content Pane */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0">
+          {/* TAB 1: SEARCH (HERO & EDITORIAL LIST) */}
+          {activeTab === "search" && (
+            <div className="space-y-6">
+              {/* If no search has been entered yet, show the minimal Hero Search Experience */}
+              {!hasSearched && query.length === 0 ? (
+                <section className="py-16 sm:py-24 text-center max-w-2xl mx-auto space-y-6 animate-fade-in">
+                  <div className="space-y-2">
+                    <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950">
+                      What are you looking for?
+                    </h1>
+                    <p className="text-sm text-zinc-500">
+                      Search across Reddit, Telegram, Devpost, X, LinkedIn, and GitHub with local hybrid retrieval.
+                    </p>
+                  </div>
+
+                  {/* Hero Search Box */}
+                  <div
+                    className={`relative mx-auto transition-all duration-200 ${
+                      isFocused ? "scale-[1.01]" : ""
+                    }`}
+                  >
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={query}
+                      onFocus={() => setIsFocused(true)}
+                      onBlur={() => setIsFocused(false)}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        setRemovedChipIds(new Set());
+                      }}
+                      placeholder="Search your internet..."
+                      className={`w-full rounded-2xl border bg-white px-5 py-4 pl-12 pr-20 text-base text-zinc-950 placeholder-zinc-400 outline-none transition-all shadow-subtle ${
+                        isFocused
+                          ? "border-zinc-400 ring-2 ring-zinc-200 shadow-elevated"
+                          : "border-zinc-300 hover:border-zinc-400"
+                      }`}
+                    />
+                    <Search className="absolute left-4 top-4 h-5 w-5 text-zinc-400" />
+                    <div className="absolute right-3.5 top-3.5 flex items-center gap-1 rounded bg-zinc-100 px-2 py-1 text-[11px] font-mono text-zinc-500">
+                      <span>⌘K</span>
+                    </div>
+                  </div>
+
+                  {/* Rotating / Suggested Natural Prompts */}
+                  <div className="pt-2 text-xs">
+                    <p className="text-zinc-400 mb-2 font-medium">Try searching for:</p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {HERO_EXAMPLES.map((ex) => (
+                        <button
+                          key={ex}
+                          type="button"
+                          onClick={() => handleSelectExample(ex)}
+                          className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 transition shadow-subtle"
+                        >
+                          {ex}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                /* Active Search Bar & Editorial Results */
+                <div className="space-y-5">
+                  {/* Compact Header Search Bar */}
+                  <div className="rounded-xl border border-zinc-200 bg-white p-3.5 shadow-subtle">
+                    <div className="relative mb-2.5">
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={query}
+                        onChange={(e) => {
+                          setQuery(e.target.value);
+                          setRemovedChipIds(new Set());
+                        }}
+                        placeholder="Search your internet..."
+                        className="w-full rounded-lg border border-zinc-200 bg-zinc-50/50 px-3.5 py-2.5 pl-9 pr-16 text-sm text-zinc-900 placeholder-zinc-400 outline-none transition focus:border-zinc-400 focus:bg-white"
+                      />
+                      <Search className="absolute left-3 top-3 h-4 w-4 text-zinc-400" />
+                      {query && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery("");
+                            inputRef.current?.focus();
+                          }}
+                          className="absolute right-9 top-3 text-zinc-400 hover:text-zinc-700"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                      <span className="absolute right-2.5 top-2.5 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
+                        /
+                      </span>
+                    </div>
+
+                    {/* Interpreted Filter Chips */}
+                    {interpretedChips.length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="text-[11px] text-zinc-400">Filtered:</span>
+                        {interpretedChips
+                          .filter((chip) => !removedChipIds.has(chip.id))
+                          .map((chip) => (
+                            <span
+                              key={chip.id}
+                              className="inline-flex items-center gap-1 rounded bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs text-zinc-700 font-mono"
+                            >
+                              <span className="text-zinc-400">{chip.type}:</span>
+                              <span className="font-semibold text-zinc-800">{chip.label}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveChip(chip)}
+                                className="text-zinc-400 hover:text-zinc-700"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                    {/* Filter Bar: Platform pills & Category facets */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-2.5">
+                      {/* Platform pills */}
+                      <div className="flex flex-wrap items-center gap-1 text-xs">
+                        {PLATFORMS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPlatform(opt.id)}
+                            className={`rounded-md px-2.5 py-1 transition ${
+                              platform === opt.id
+                                ? "bg-zinc-900 text-white font-medium"
+                                : "text-zinc-600 hover:bg-zinc-100"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Category and Sort */}
+                      <div className="flex items-center gap-3 text-xs">
+                        <div className="flex items-center gap-1">
+                          <span className="text-zinc-400">Type:</span>
+                          <select
+                            value={category}
+                            onChange={(e) => setCategory(e.target.value as CategoryType)}
+                            className="rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800 outline-none"
+                          >
+                            {CATEGORIES.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <span className="text-zinc-400">Sort:</span>
+                          <select
+                            value={sortBy}
+                            onChange={(e) =>
+                              setSortBy(e.target.value as "relevance" | "latest")
+                            }
+                            className="rounded border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-800 outline-none"
+                          >
+                            <option value="relevance">Relevance (RRF)</option>
+                            <option value="latest">Latest</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Intent Summary Banner */}
+                  {temporalIntent?.detectedIntentSummary && (
+                    <div className="flex items-center gap-2 rounded-xl bg-blue-50/70 border border-blue-200/80 px-3.5 py-2 text-xs text-blue-900">
+                      <Sparkles className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                      <span>
+                        <strong>Temporal Intelligence:</strong> {temporalIntent.detectedIntentSummary}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Dynamic Deadline-Aware Opportunity Bar */}
+                  {hasOpportunities && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-zinc-200/90 p-2.5 shadow-subtle text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-zinc-600 flex items-center gap-1 text-[11px] uppercase tracking-wider pl-1 pr-1">
+                          <Clock className="h-3 w-3 text-zinc-500" />
+                          Deadlines:
+                        </span>
+                        {[
+                          { id: "all", label: "All" },
+                          { id: "open", label: "✓ Open" },
+                          { id: "closing_soon", label: "⚠ Closing Soon" },
+                          { id: "this_week", label: "This Week" },
+                          { id: "this_month", label: "This Month" },
+                          { id: "remote", label: "Remote Only" }
+                        ].map((btn) => (
+                          <button
+                            key={btn.id}
+                            type="button"
+                            onClick={() => setStatusFilter(btn.id as any)}
+                            className={`rounded-md px-2.5 py-1 text-xs transition font-medium ${
+                              statusFilter === btn.id
+                                ? "bg-zinc-900 text-white shadow-subtle"
+                                : "bg-zinc-50 border border-zinc-200/70 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                            }`}
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Group by Urgency Toggle */}
+                      <button
+                        type="button"
+                        onClick={() => setGroupByUrgency(!groupByUrgency)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium border transition ${
+                          groupByUrgency
+                            ? "bg-zinc-900 text-white border-zinc-900 shadow-subtle"
+                            : "bg-zinc-50 border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>{groupByUrgency ? "Grouped by Urgency" : "Group by Urgency"}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Results Count & Keyboard Shortcut Info */}
+                  <div className="flex items-center justify-between text-xs text-zinc-400 font-mono px-1">
+                    <span>
+                      {loading ? (
+                        "Searching your local internet..."
+                      ) : (
+                        `${total} results found for “${query}”`
+                      )}
+                    </span>
+                    <span className="hidden sm:inline">
+                      Use <kbd className="text-zinc-600 font-mono">↑↓</kbd> to select,{" "}
+                      <kbd className="text-zinc-600 font-mono">Enter</kbd> to open
+                    </span>
+                  </div>
+
+                  {/* Skeleton Loading State */}
+                  {loading && (
+                    <div className="space-y-4">
+                      {[1, 2, 3].map((i) => (
+                        <div
+                          key={i}
+                          className="rounded-xl border border-zinc-200 bg-white p-5 space-y-2.5 animate-pulse shadow-subtle"
+                        >
+                          <div className="h-3 w-24 bg-zinc-200 rounded" />
+                          <div className="h-5 w-3/4 bg-zinc-200 rounded" />
+                          <div className="h-3 w-full bg-zinc-100 rounded" />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Editorial List of Results */}
+                  {!loading && (
+                    <div>
+                      {/* Urgency Grouped View */}
+                      {groupByUrgency && urgencyGroups ? (
+                        <div className="space-y-6">
+                          {/* Closing Soon */}
+                          {urgencyGroups.closingSoon.length > 0 && (
+                            <section className="space-y-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 uppercase tracking-wider">
+                                <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Closing Soon (Urgent Action Required)</span>
+                                <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-mono">
+                                  {urgencyGroups.closingSoon.length}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {urgencyGroups.closingSoon.map((result) => (
+                                  <ResultCard
+                                    key={result.id}
+                                    result={result}
+                                    isSaved={savedIds.has(result.id)}
+                                    onSaveToggle={handleSaveToggle}
+                                    onSelectTag={(t) => setQuery(t)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Open & Actionable */}
+                          {urgencyGroups.open.length > 0 && (
+                            <section className="space-y-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900 uppercase tracking-wider">
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                <span>Open & Actionable</span>
+                                <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] font-mono">
+                                  {urgencyGroups.open.length}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {urgencyGroups.open.map((result) => (
+                                  <ResultCard
+                                    key={result.id}
+                                    result={result}
+                                    isSaved={savedIds.has(result.id)}
+                                    onSaveToggle={handleSaveToggle}
+                                    onSelectTag={(t) => setQuery(t)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Deadline Unclear */}
+                          {urgencyGroups.unclear.length > 0 && (
+                            <section className="space-y-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 uppercase tracking-wider">
+                                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Deadline Unclear (Verify on Source)</span>
+                                <span className="rounded bg-zinc-200 px-1.5 py-0.2 text-[10px] font-mono">
+                                  {urgencyGroups.unclear.length}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {urgencyGroups.unclear.map((result) => (
+                                  <ResultCard
+                                    key={result.id}
+                                    result={result}
+                                    isSaved={savedIds.has(result.id)}
+                                    onSaveToggle={handleSaveToggle}
+                                    onSelectTag={(t) => setQuery(t)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Closed */}
+                          {urgencyGroups.closed.length > 0 && (
+                            <section className="space-y-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-rose-900 uppercase tracking-wider">
+                                <XCircle className="h-3.5 w-3.5 text-rose-500" />
+                                <span>Closed Opportunities</span>
+                                <span className="rounded bg-rose-100 px-1.5 py-0.2 text-[10px] font-mono">
+                                  {urgencyGroups.closed.length}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {urgencyGroups.closed.map((result) => (
+                                  <ResultCard
+                                    key={result.id}
+                                    result={result}
+                                    isSaved={savedIds.has(result.id)}
+                                    onSaveToggle={handleSaveToggle}
+                                    onSelectTag={(t) => setQuery(t)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )}
+
+                          {/* Other / Non-Opportunity */}
+                          {urgencyGroups.other.length > 0 && (
+                            <section className="space-y-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-600 uppercase tracking-wider">
+                                <span>Other Related Results</span>
+                                <span className="rounded bg-zinc-200 px-1.5 py-0.2 text-[10px] font-mono">
+                                  {urgencyGroups.other.length}
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {urgencyGroups.other.map((result) => (
+                                  <ResultCard
+                                    key={result.id}
+                                    result={result}
+                                    isSaved={savedIds.has(result.id)}
+                                    onSaveToggle={handleSaveToggle}
+                                    onSelectTag={(t) => setQuery(t)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          )}
+                        </div>
+                      ) : (
+                        /* Standard Ranked View */
+                        <div className="space-y-3.5">
+                          {sortedResults.map((result, idx) => (
+                            <ResultCard
+                              key={result.id}
+                              result={result}
+                              selected={selectedIndex === idx}
+                              isSaved={savedIds.has(result.id)}
+                              onSaveToggle={handleSaveToggle}
+                              onSelectTag={(t) => setQuery(t)}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {sortedResults.length === 0 && (
+                        <div className="rounded-xl border border-dashed border-zinc-200 bg-white p-12 text-center text-xs text-zinc-500">
+                          <Search className="mx-auto h-7 w-7 text-zinc-300 mb-2" />
+                          <p className="text-sm font-semibold text-zinc-800">
+                            No results found in your indexed internet
+                          </p>
+                          <p className="mt-1 text-zinc-500">
+                            Try broadening your search term or clearing the active filters.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuery("");
+                              setCategory("all");
+                              setPlatform("all");
+                              setStatusFilter("all");
+                              setGroupByUrgency(false);
+                            }}
+                            className="mt-4 rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs text-zinc-700 hover:border-zinc-300 shadow-subtle"
+                          >
+                            Clear All Filters
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: ASK SURF */}
+          {activeTab === "ask" && (
+            <AskSurfView
+              savedIds={savedIds}
+              onSaveToggle={handleSaveToggle}
+              onSearchQuery={(q) => {
+                setQuery(q);
+                setActiveTab("search");
+              }}
+            />
+          )}
+
+          {/* TAB 3: RADAR */}
+          {activeTab === "radar" && (
+            <OpportunityRadar
+              userInterests={userInterests}
+              onUpdateInterests={handleUpdateInterests}
+              savedIds={savedIds}
+              onSaveToggle={handleSaveToggle}
+            />
+          )}
+
+          {/* TAB 4: SAVED ITEMS */}
+          {activeTab === "saved" && (
+            <SavedView
+              savedItems={savedItems}
+              onRemoveItem={handleRemoveSavedItem}
+              onUpdateNotes={handleUpdateNotes}
+            />
+          )}
+
+          {/* TAB 5: DIGEST */}
+          {activeTab === "digest" && (
+            <SurfDigest savedIds={savedIds} onSaveToggle={handleSaveToggle} />
+          )}
+
+          {/* TAB 6: PEOPLE */}
+          {activeTab === "people" && (
+            <PeopleView
+              onSearchTopic={(t) => {
+                setQuery(t);
+                setActiveTab("search");
+              }}
+            />
+          )}
+
+          {/* TAB 7: PROJECTS */}
+          {activeTab === "projects" && (
+            <ProjectsView
+              onSearchTag={(t) => {
+                setQuery(t);
+                setActiveTab("search");
+              }}
+            />
+          )}
+
+          {/* TAB 8: GRAPH */}
+          {activeTab === "graph" && (
+            <RelationshipGraph
+              onSearchTopic={(term) => {
+                setQuery(term);
+                setActiveTab("search");
+              }}
+            />
+          )}
+
+          {/* TAB 9: SOURCES & SETTINGS */}
+          {activeTab === "sources" && <SourceManagement />}
+        </main>
+      </div>
+
+      {/* Global Command Palette */}
+      <CommandPalette
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        onNavigate={(v) => setActiveTab(v as any)}
+        onExecuteSearch={(q) => {
+          setQuery(q);
+          setActiveTab("search");
+        }}
+      />
+
+      {/* Personalization Profile Modal */}
+      <PersonalizationModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        userRole={userRole}
+        onUpdateRole={setUserRole}
+        userLocation={userLocation}
+        onUpdateLocation={setUserLocation}
+        userInterests={userInterests}
+        onUpdateInterests={handleUpdateInterests}
+        personalizationEnabled={personalizationEnabled}
+        onTogglePersonalization={setPersonalizationEnabled}
+      />
+    </div>
   );
 }
