@@ -24,18 +24,23 @@ interface OpportunityRadarProps {
 }
 
 const AVAILABLE_INTERESTS = [
+  "Systems",
+  "Distributed Systems",
+  "Databases",
+  "Backend",
+  "Kubernetes",
+  "Frontend",
+  "TypeScript",
   "AI",
+  "LLMs",
+  "Inference",
+  "RAG",
+  "Open Source",
+  "Rust",
+  "Go",
   "Python",
   "Remote",
-  "Africa",
-  "Ethiopia",
-  "Hackathons",
-  "Agents",
-  "Robotics",
-  "Local AI",
-  "Voice AI",
-  "Rust",
-  "Machine Learning"
+  "Hackathons"
 ];
 
 export function OpportunityRadar({
@@ -147,6 +152,14 @@ export function OpportunityRadar({
               className="h-36 animate-pulse rounded-xl border border-zinc-200 bg-zinc-50"
             />
           ))}
+        </div>
+      ) : radarItems.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
+          <Compass className="mx-auto mb-3 h-7 w-7 text-zinc-300" />
+          <p className="text-sm font-medium text-zinc-800">No opportunities indexed yet</p>
+          <p className="mt-1 text-xs text-zinc-500 max-w-md mx-auto">
+            Configure SearXNG and run live discovery from Sources or search to populate your Radar with real hackathons, jobs, and internships.
+          </p>
         </div>
       ) : (
         <div className="space-y-4">

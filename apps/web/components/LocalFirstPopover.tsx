@@ -50,27 +50,27 @@ export function LocalFirstPopover({ isOpen, onClose }: LocalFirstPopoverProps) {
       <div className="space-y-2 rounded-lg border border-zinc-100 bg-zinc-50 p-2.5 font-mono text-[11px]">
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
-            <Database className="h-3 w-3 text-zinc-400" /> Database
+            <Database className="h-3 w-3 text-zinc-400" /> Index
           </span>
-          <span className="font-medium text-zinc-800">SQLite (local)</span>
+          <span className="font-medium text-zinc-800">Local Memory Store</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
-            <Search className="h-3 w-3 text-zinc-400" /> Retrieval
+            <Search className="h-3 w-3 text-zinc-400" /> Discovery
           </span>
-          <span className="font-medium text-zinc-800">FTS5 BM25 + Vector</span>
+          <span className="font-medium text-zinc-800">Self-Hosted SearXNG</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
             <Cpu className="h-3 w-3 text-zinc-400" /> Fusion
           </span>
-          <span className="font-medium text-zinc-800">Reciprocal Rank Fusion</span>
+          <span className="font-medium text-zinc-800">BM25 + RRF</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
             <HardDrive className="h-3 w-3 text-zinc-400" /> Embeddings
           </span>
-          <span className="font-medium text-zinc-800">Local Sentence-Transformer</span>
+          <span className="font-medium text-zinc-800">Local 384-dim Hash</span>
         </div>
       </div>
     </div>

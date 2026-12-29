@@ -228,6 +228,16 @@ export function RelationshipGraph({ onSearchTopic }: RelationshipGraphProps) {
           </div>
         )}
 
+        {!loading && (!data || data.nodes.length === 0) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white px-6 text-center">
+            <Share2 className="mb-3 h-7 w-7 text-zinc-300" />
+            <p className="text-sm font-medium text-zinc-800">No graph entities indexed yet</p>
+            <p className="mt-1 text-xs text-zinc-500 max-w-sm">
+              Entity relationships between people, projects, topics, and communities will appear here once real documents are indexed.
+            </p>
+          </div>
+        )}
+
         {/* Floating Inspector */}
         {selectedNode && (
           <div className="absolute bottom-4 left-4 z-20 w-72 rounded-xl border border-zinc-200 bg-white/95 p-4 shadow-elevated backdrop-blur text-xs animate-fade-in">

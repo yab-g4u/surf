@@ -142,8 +142,8 @@ export function CommandPalette({
     },
     {
       id: "nav-sources",
-      title: "Connected Sources & SQLite Index",
-      subtitle: "Manage Reddit, Telegram, Devpost, X, and LinkedIn data",
+      title: "Connected Sources & Live Discovery",
+      subtitle: "Manage SearXNG discovery, GitHub, Reddit, X, LinkedIn, Devpost, and Telegram",
       category: "Tools",
       icon: HardDrive,
       action: () => {

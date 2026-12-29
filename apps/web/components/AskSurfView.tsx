@@ -16,11 +16,11 @@ import { AskSurfCitation, AskSurfResponse, SearchResult } from "./types";
 import { ResultCard } from "./ResultCard";
 
 const SAMPLE_RESEARCH_PROMPTS = [
-  "What AI opportunities appeared recently?",
-  "What are people discussing about AI agents?",
-  "Which hackathons are relevant to me?",
-  "Summarize the most interesting ML discussions",
-  "What projects are people building around voice AI?"
+  "distributed consensus raft vs paxos implementation",
+  "vllm vs sglang inference throughput benchmarks",
+  "open source rust vector database github",
+  "AI engineering hackathons",
+  "kubernetes ebpf networking deep dive"
 ];
 
 interface AskSurfViewProps {
@@ -38,6 +38,41 @@ export function AskSurfView({
   const [response, setResponse] = useState<AskSurfResponse | null>(null);
   const [activeCitation, setActiveCitation] = useState<AskSurfCitation | null>(null);
 
+  const getSafeHttpsHref = (url?: string | null): string | null => {
+    if (!url) return null;
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "https:" ? parsed.toString() : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const renderBulletWithCitations = (bullet: string, citations: AskSurfCitation[]) => {
+    const byIndex = new Map<number, AskSurfCitation>(
+      citations.map((c) => [c.sourceIndex, c])
+    );
+    const segments = bullet.split(/(\[\d+\])/g);
+    return segments.map((seg, i) => {
+      const match = /^\[(\d+)\]$/.exec(seg);
+      if (!match) return <span key={i}>{seg}</span>;
+      const idx = Number.parseInt(match[1], 10);
+      const target = byIndex.get(idx);
+      if (!target) return null; // Strip any ungrounded citation index
+      return (
+        <button
+          key={i}
+          type="button"
+          onClick={() => setActiveCitation(target)}
+          className="mx-0.5 inline-flex items-center rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-zinc-800 hover:bg-zinc-900 hover:text-white transition"
+          title={`Inspect source [${target.sourceIndex}]: ${target.title}`}
+        >
+          [{target.sourceIndex}]
+        </button>
+      );
+    });
+  };
+
   const handleAsk = async (promptToAsk: string) => {
     if (!promptToAsk.trim()) return;
     setQuestion(promptToAsk);
@@ -53,11 +88,12 @@ export function AskSurfView({
       if (!res.ok) throw new Error("Synthesis failed");
       const data: AskSurfResponse = await res.json();
       setResponse(data);
-    } catch {
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Request failed";
       setResponse({
         query: promptToAsk,
         hasAnswer: false,
-        summary: "Error querying local search index. Ensure your SQLite database is loaded.",
+        summary: `Failed to query Surf search backend: ${msg}`,
         bulletPoints: [],
         citations: [],
         synthesizedFromCount: 0
@@ -142,7 +178,7 @@ export function AskSurfView({
             Searching indexed sources → Comparing results → Building answer
           </p>
           <p className="text-[11px] text-zinc-400 mt-1">
-            Validating findings against local SQLite documents
+            Checking live SearXNG sources and verifying citations
           </p>
         </div>
       )}
@@ -167,18 +203,28 @@ export function AskSurfView({
               {response.bulletPoints.map((bullet, idx) => (
                 <div key={idx} className="flex items-start gap-3">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400" />
-                  <div>{bullet}</div>
+                  <div>{renderBulletWithCitations(bullet, response.citations)}</div>
                 </div>
               ))}
             </div>
           )}
 
           {!response.hasAnswer && (
-            <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>
-                Surf is strictly grounded in your personal indexed data to prevent hallucinations. No local documents contain verified claims for this topic.
-              </span>
+            <div className="space-y-2">
+              {response.liveDiscovery && !response.liveDiscovery.ok && response.liveDiscovery.error && (
+                <div className="flex items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                  <span>
+                    <strong>SearXNG Unreachable:</strong> {response.liveDiscovery.error}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>
+                  Surf only synthesizes strictly grounded answers from verified real sources. No matching documents were returned for this query.
+                </span>
+              </div>
             </div>
           )}
 
@@ -208,15 +254,17 @@ export function AskSurfView({
                         <span className="font-mono font-semibold text-zinc-800">
                           [{c.sourceIndex}] {c.platform.toUpperCase()}
                         </span>
-                        <a
-                          href={c.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-zinc-400 hover:text-zinc-900"
-                        >
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </a>
+                        {getSafeHttpsHref(c.canonicalUrl ?? c.url) && (
+                          <a
+                            href={getSafeHttpsHref(c.canonicalUrl ?? c.url) ?? undefined}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-zinc-400 hover:text-zinc-900"
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </a>
+                        )}
                       </div>
                       <p className="font-semibold text-xs text-zinc-900 line-clamp-1 mb-1">
                         {c.title}
@@ -240,13 +288,14 @@ export function AskSurfView({
               <ResultCard
                 result={{
                   id: activeCitation.id,
-                  platform: activeCitation.platform as any,
-                  category: "opportunity",
+                  platform: activeCitation.platform,
+                  category: activeCitation.category,
                   title: activeCitation.title,
                   snippet: activeCitation.snippet,
                   author: activeCitation.author,
                   author_url: null,
-                  url: activeCitation.url,
+                  url: activeCitation.canonicalUrl ?? activeCitation.url,
+                  canonical_url: activeCitation.canonicalUrl ?? activeCitation.url,
                   created_at: null,
                   tags: ["cited"],
                   score: 1.0

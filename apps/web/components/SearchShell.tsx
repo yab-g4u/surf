@@ -22,7 +22,10 @@ import {
   Layers,
   AlertTriangle,
   CheckCircle2,
-  XCircle
+  XCircle,
+  RefreshCw,
+  Wifi,
+  WifiOff
 } from "lucide-react";
 import { ResultCard } from "./ResultCard";
 import { AskSurfView } from "./AskSurfView";
@@ -43,6 +46,7 @@ import {
   SavedItem,
   SearchResponse,
   SearchResult,
+  SearxngHealthInfo,
   TemporalIntentInfo
 } from "./types";
 
@@ -53,25 +57,31 @@ const PLATFORMS = [
   { id: "devpost", label: "Devpost" },
   { id: "x", label: "X" },
   { id: "linkedin", label: "LinkedIn" },
-  { id: "github", label: "GitHub" }
+  { id: "github", label: "GitHub" },
+  { id: "web", label: "Web" }
 ] as const;
 
 const CATEGORIES: { id: CategoryType; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "opportunity", label: "Opportunities" },
-  { id: "discussion", label: "Discussions" },
+  { id: "article", label: "Articles" },
+  { id: "deep-dive", label: "Deep Dives" },
+  { id: "repo", label: "Repos" },
+  { id: "paper", label: "Papers" },
+  { id: "tool", label: "Tools" },
   { id: "project", label: "Projects" },
+  { id: "discussion", label: "Discussions" },
+  { id: "opportunity", label: "Opportunities" },
   { id: "person", label: "People" },
   { id: "topic", label: "Topics" }
 ];
 
 const HERO_EXAMPLES = [
-  "AI internships I can still apply to",
-  "Hackathons closing this week",
-  "Remote AI jobs in East Africa",
-  "Hackathons with at least two weeks left",
-  "People building AI agents",
-  "Local LLM performance benchmarks"
+  "distributed consensus raft vs paxos implementation",
+  "vllm vs sglang inference throughput benchmarks",
+  "open source rust vector database github",
+  "AI engineering hackathons",
+  "kubernetes networking ebpf deep dive",
+  "react server components web performance"
 ];
 
 function useDebounced<T>(value: T, delayMs: number): T {
@@ -111,17 +121,24 @@ export function SearchShell() {
   const [isLocalPopoverOpen, setIsLocalPopoverOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
+  // Live SearXNG connection status & per-search diagnostics
+  const [searxngHealth, setSearxngHealth] = useState<SearxngHealthInfo | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [liveDiscovery, setLiveDiscovery] = useState<SearchResponse["liveDiscovery"] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
   // User Personalization
-  const [userRole, setUserRole] = useState("AI Engineer");
-  const [userLocation, setUserLocation] = useState("Addis Ababa, Ethiopia");
+  const [userRole, setUserRole] = useState("Software & AI Engineer");
+  const [userLocation, setUserLocation] = useState("Global Remote");
   const [userInterests, setUserInterests] = useState<string[]>([
+    "Systems",
     "AI",
+    "LLMs",
+    "Databases",
+    "Rust",
     "Python",
-    "Remote",
-    "Africa",
-    "Ethiopia",
-    "Hackathons",
-    "Agents"
+    "Open Source",
+    "Hackathons"
   ]);
   const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
 
@@ -144,6 +161,35 @@ export function SearchShell() {
     } catch {
       // ignore
     }
+  }, []);
+
+  const checkSearxngHealth = async () => {
+    setCheckingHealth(true);
+    try {
+      const res = await fetch("/api/health/searxng", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: SearxngHealthInfo = await res.json();
+      setSearxngHealth(data);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Health endpoint failed";
+      setSearxngHealth({
+        status: "unreachable",
+        ok: false,
+        configured: false,
+        url: null,
+        rawResults: 0,
+        latencyMs: 0,
+        message: `SearXNG Unreachable: ${msg}`,
+        error: msg,
+        checkedAt: new Date().toISOString()
+      });
+    } finally {
+      setCheckingHealth(false);
+    }
+  };
+
+  useEffect(() => {
+    checkSearxngHealth();
   }, []);
 
   const persistSavedItems = (items: SavedItem[]) => {
@@ -218,7 +264,14 @@ export function SearchShell() {
         } else if (e.key === "Enter" && document.activeElement !== inputRef.current) {
           const selected = results[selectedIndex];
           if (selected) {
-            window.open(selected.url, "_blank", "noopener,noreferrer");
+            try {
+              const target = new URL(selected.canonical_url ?? selected.url);
+              if (target.protocol === "https:") {
+                window.open(target.toString(), "_blank", "noopener,noreferrer");
+              }
+            } catch {
+              // ignore invalid url
+            }
           }
         }
       }
@@ -237,6 +290,8 @@ export function SearchShell() {
         setResults([]);
         setTotal(0);
         setInterpretedChips([]);
+        setLiveDiscovery(null);
+        setSearchError(null);
         setHasSearched(false);
         setLoading(false);
         return;
@@ -244,6 +299,7 @@ export function SearchShell() {
 
       setLoading(true);
       setHasSearched(true);
+      setSearchError(null);
 
       try {
         const params = new URLSearchParams();
@@ -267,15 +323,24 @@ export function SearchShell() {
         const res = await fetch(`/api/search?${params.toString()}`, {
           signal: controller.signal
         });
-        if (!res.ok) throw new Error("Search failed");
+        if (!res.ok) {
+          throw new Error(`Search API returned HTTP ${res.status}`);
+        }
         const data: SearchResponse = await res.json();
         setResults(data.results || []);
         setTotal(data.total || 0);
         setInterpretedChips(data.interpretedChips || []);
         setTemporalIntent(data.temporalIntent || null);
+        setLiveDiscovery(data.liveDiscovery || null);
         setSelectedIndex(0);
-      } catch {
-        // ignore abort
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setResults([]);
+        setTotal(0);
+        setLiveDiscovery(null);
+        setSearchError(err instanceof Error ? err.message : "Search request failed");
       } finally {
         setLoading(false);
       }
@@ -386,16 +451,46 @@ export function SearchShell() {
             </span>
           </div>
 
-          {/* Local indicator badge */}
-          <div className="relative">
+          {/* Live SearXNG Connection Pill */}
+          <div className="relative flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setIsLocalPopoverOpen(!isLocalPopoverOpen)}
               className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-mono text-zinc-600 hover:border-zinc-300 hover:bg-zinc-100 transition"
-              title="Click to view Local-First guarantees"
+              title="Click to view Local-First architecture"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
               <span>Local</span>
+            </button>
+            <button
+              type="button"
+              onClick={checkSearxngHealth}
+              disabled={checkingHealth}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-mono transition ${
+                searxngHealth?.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : searxngHealth
+                    ? "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100"
+                    : "border-zinc-200 bg-zinc-50 text-zinc-500"
+              }`}
+              title={searxngHealth?.message ?? "Checking SearXNG connection..."}
+            >
+              {checkingHealth ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : searxngHealth?.ok ? (
+                <Wifi className="h-3 w-3 text-emerald-600" />
+              ) : (
+                <WifiOff className="h-3 w-3 text-rose-600" />
+              )}
+              <span className="hidden md:inline max-w-[200px] truncate">
+                {checkingHealth
+                  ? "Checking SearXNG..."
+                  : searxngHealth?.ok
+                    ? "Live SearXNG Connected"
+                    : searxngHealth
+                      ? "SearXNG Unreachable"
+                      : "SearXNG..."}
+              </span>
             </button>
             <LocalFirstPopover
               isOpen={isLocalPopoverOpen}
@@ -498,24 +593,6 @@ export function SearchShell() {
               );
             })}
           </nav>
-
-          {/* Sidebar Footer */}
-          <div className="mt-8 border-t border-zinc-100 pt-4 px-2">
-            <div className="text-[11px] text-zinc-400 space-y-1">
-              <div className="flex items-center justify-between">
-                <span>Database</span>
-                <span className="font-mono text-zinc-600">SQLite</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Retrieval</span>
-                <span className="font-mono text-zinc-600">BM25 + RRF</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Index status</span>
-                <span className="text-emerald-600 font-medium">Ready</span>
-              </div>
-            </div>
-          </div>
         </aside>
 
         {/* Mobile menu backdrop */}
@@ -536,10 +613,10 @@ export function SearchShell() {
                 <section className="py-16 sm:py-24 text-center max-w-2xl mx-auto space-y-6 animate-fade-in">
                   <div className="space-y-2">
                     <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-950">
-                      What are you looking for?
+                      Search software engineering
                     </h1>
                     <p className="text-sm text-zinc-500">
-                      Search across Reddit, Telegram, Devpost, X, LinkedIn, and GitHub with local hybrid retrieval.
+                      Systems, AI/ML engineering, backend, frontend, open-source repos, papers, postmortems, hackathons, and roles via live SearXNG + hybrid RRF.
                     </p>
                   </div>
 
@@ -760,11 +837,48 @@ export function SearchShell() {
                     </div>
                   )}
 
+                  {/* Explicit Live SearXNG Status / Error Banner */}
+                  {!loading && (searchError || (liveDiscovery && liveDiscovery.enabled)) && (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+                        searchError || (liveDiscovery && !liveDiscovery.ok)
+                          ? "border-rose-200 bg-rose-50 text-rose-900"
+                          : liveDiscovery && liveDiscovery.accepted === 0
+                            ? "border-amber-200 bg-amber-50 text-amber-900"
+                            : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {searchError || (liveDiscovery && !liveDiscovery.ok) ? (
+                          <WifiOff className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                        ) : liveDiscovery && liveDiscovery.accepted === 0 ? (
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : (
+                          <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        )}
+                        <span className="font-medium truncate">
+                          {searchError
+                            ? `SearXNG Unreachable: ${searchError}`
+                            : liveDiscovery?.ok
+                              ? liveDiscovery.accepted === 0
+                                ? `0 live matches (${liveDiscovery.fetched} raw fetched${liveDiscovery.intent ? ` · intent: ${liveDiscovery.intent}` : ""})`
+                                : `Live SearXNG Connected · ${liveDiscovery.fetched} fetched · ${liveDiscovery.accepted} accepted${liveDiscovery.cached ? " (cached)" : ""}`
+                              : liveDiscovery?.statusLabel ?? `SearXNG Unreachable: ${liveDiscovery?.error ?? "unknown error"}`}
+                        </span>
+                      </div>
+                      {liveDiscovery?.latencyMs !== undefined && liveDiscovery.latencyMs > 0 && (
+                        <span className="font-mono text-[11px] opacity-75">
+                          {liveDiscovery.latencyMs}ms
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Results Count & Keyboard Shortcut Info */}
                   <div className="flex items-center justify-between text-xs text-zinc-400 font-mono px-1">
                     <span>
                       {loading ? (
-                        "Searching your local internet..."
+                        "Querying live SearXNG + local hybrid index..."
                       ) : (
                         `${total} results found for “${query}”`
                       )}

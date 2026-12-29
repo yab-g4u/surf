@@ -1,5 +1,16 @@
-export type PlatformType = "reddit" | "telegram" | "x" | "devpost" | "linkedin" | "github";
-export type CategoryType = "all" | "opportunity" | "discussion" | "project" | "person" | "topic";
+export type PlatformType = "reddit" | "telegram" | "x" | "devpost" | "linkedin" | "github" | "web";
+export type DocumentCategory =
+  | "article"
+  | "deep-dive"
+  | "repo"
+  | "project"
+  | "paper"
+  | "discussion"
+  | "tool"
+  | "opportunity"
+  | "person"
+  | "topic";
+export type CategoryType = "all" | DocumentCategory;
 
 export type OpportunityStatus = "OPEN" | "CLOSING_SOON" | "CLOSED" | "UPCOMING" | "ROLLING" | "UNKNOWN";
 
@@ -58,13 +69,14 @@ export interface MatchBreakdown {
 export interface SearchResult {
   id: string;
   platform: PlatformType;
-  category: "opportunity" | "discussion" | "project" | "person" | "topic";
+  category: DocumentCategory;
   title: string | null;
   snippet: string;
   body?: string;
   author: string | null;
   author_url: string | null;
   url: string;
+  canonical_url?: string;
   created_at: string | null;
   tags: string[];
   score: number;
@@ -98,6 +110,35 @@ export interface SearchResponse {
   temporalIntent?: TemporalIntentInfo;
   total: number;
   results: SearchResult[];
+  liveDiscovery?: {
+    enabled: boolean;
+    ok: boolean;
+    fetched: number;
+    accepted: number;
+    ingested: number;
+    cached: boolean;
+    latencyMs: number;
+    intent?: string;
+    requestUrl?: string;
+    statusCode?: number;
+    statusLabel?: string;
+    error?: string;
+  };
+  debug?: {
+    rawQuery: string;
+    expandedSearxngQuery?: string;
+    intent?: string;
+    timeRange?: string;
+    topCandidates: {
+      doc_id: string;
+      source: PlatformType;
+      canonical_url: string;
+      bm25_score: number;
+      vector_score: number;
+      rrf_score: number;
+      final_score: number;
+    }[];
+  };
 }
 
 export interface SavedItem {
@@ -112,9 +153,11 @@ export interface AskSurfCitation {
   sourceIndex: number;
   id: string;
   title: string;
-  platform: string;
+  platform: PlatformType;
+  category: DocumentCategory;
   author: string | null;
   url: string;
+  canonicalUrl?: string;
   snippet: string;
 }
 
@@ -125,6 +168,23 @@ export interface AskSurfResponse {
   bulletPoints: string[];
   citations: AskSurfCitation[];
   synthesizedFromCount: number;
+  liveDiscovery?: SearchResponse["liveDiscovery"];
+}
+
+export interface SearxngHealthInfo {
+  status: "connected" | "unreachable";
+  ok: boolean;
+  configured: boolean;
+  url: string | null;
+  requestUrl?: string;
+  statusCode?: number;
+  contentType?: string;
+  rawResults: number;
+  latencyMs: number;
+  message: string;
+  unresponsiveEngines?: string[];
+  error?: string;
+  checkedAt: string;
 }
 
 export interface RadarItem {

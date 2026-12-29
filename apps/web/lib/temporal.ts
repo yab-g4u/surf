@@ -120,7 +120,7 @@ export function extractDatesFromText(text: string, referenceDate: Date = REFEREN
 
   // 4. Scan for relative expressions:
   // e.g., "deadline in 3 days", "deadline is in 2 weeks", "applications close in 5 days", "apply in 1 month"
-  const relativeMatch = /(?:deadline\s+(?:is\s+)?in|closing\s+in|applications?\s+close\s+(?:is\s+)?in|apply\s+in|due\s+in)\s+(\d+)\s+(days?|weeks?|months?|hours?)/i.exec(text);
+  const relativeMatch = /(?:deadline\s+(?:is\s+)?in|closing\s+in|closes?\s+in|ends?\s+in|applications?\s+close\s+(?:is\s+)?in|apply\s+in|due\s+in)\s+(\d+)\s+(days?|weeks?|months?|hours?)/i.exec(text);
   if (relativeMatch) {
     const amount = parseInt(relativeMatch[1], 10);
     const unit = relativeMatch[2].toLowerCase();
@@ -340,23 +340,33 @@ export function extractOpportunityDetails(
 ): OpportunityDetails | undefined {
   const fullText = `${title ?? ""} ${body}`;
   const lower = fullText.toLowerCase();
+  const explicitEntity =
+    typeof metadata?.entity_type === "string"
+      ? metadata.entity_type.toLowerCase()
+      : "";
+  const isTimeBoundEntity =
+    category === "opportunity" ||
+    explicitEntity === "hackathon" ||
+    explicitEntity === "job" ||
+    explicitEntity === "internship" ||
+    explicitEntity === "grant" ||
+    explicitEntity === "event";
 
-  // Detect opportunity type
+  if (!isTimeBoundEntity) {
+    return undefined;
+  }
+
+  // Detect opportunity type strictly for time-bound items
   let oppType: OpportunityType | undefined;
-  if (lower.includes("internship") || lower.includes("intern")) oppType = "internship";
+  if (explicitEntity === "hackathon" || lower.includes("hackathon") || lower.includes("buildathon")) oppType = "hackathon";
+  else if (lower.includes("internship") || lower.includes("intern")) oppType = "internship";
   else if (lower.includes("fellowship")) oppType = "fellowship";
-  else if (lower.includes("hackathon")) oppType = "hackathon";
   else if (lower.includes("grant")) oppType = "grant";
   else if (lower.includes("competition") || lower.includes("challenge")) oppType = "competition";
   else if (lower.includes("scholarship")) oppType = "scholarship";
-  else if (lower.includes("conference") || lower.includes("summit")) oppType = "conference";
-  else if (lower.includes("job") || lower.includes("hiring") || lower.includes("engineer") || lower.includes("role")) oppType = "job";
-  else if (category === "opportunity") oppType = "other";
-
-  if (!oppType && category !== "opportunity") {
-    return undefined;
-  }
-  oppType = oppType || "other";
+  else if (explicitEntity === "event" || lower.includes("conference") || lower.includes("summit")) oppType = "conference";
+  else if (explicitEntity === "job" || /\b(job|jobs|hiring|open role|apply)\b/.test(lower)) oppType = "job";
+  else oppType = "other";
 
   // Check explicitly provided metadata deadline first
   let deadlineIso: string | null = null;

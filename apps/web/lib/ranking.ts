@@ -155,8 +155,14 @@ export function rankCandidates(
     const k = 60;
     const rrfScore = (1.0 / (k + cand.vectorRank)) + (1.0 / (k + cand.lexicalRank));
 
-    const keywordPct = Math.min(Math.round((cand.lexicalRaw / maxLexical) * 100), 100) || 25;
-    const semanticPct = Math.min(Math.round((cand.vectorRaw / maxVector) * 100), 100) || 30;
+    const keywordPct =
+      maxLexical > 0 && cand.lexicalRaw > 0
+        ? Math.min(Math.round((cand.lexicalRaw / maxLexical) * 100), 100)
+        : 0;
+    const semanticPct =
+      maxVector > 0 && cand.vectorRaw > 0
+        ? Math.min(Math.round((cand.vectorRaw / maxVector) * 100), 100)
+        : 0;
 
     // Temporal scoring
     const { temporalScore, temporalBoost, reasons: tempReasons } = calculateTemporalScore(
@@ -173,7 +179,8 @@ export function rankCandidates(
       const docTagsLower = cand.tags.map((t) => t.toLowerCase());
       const bodyLower = cand.body.toLowerCase();
       const matches = userInterests.filter((interest) =>
-        docTagsLower.includes(interest.toLowerCase()) || bodyLower.includes(interest.toLowerCase())
+        docTagsLower.includes(interest.toLowerCase()) ||
+        new RegExp(`\\b${interest.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(bodyLower)
       );
       if (matches.length > 0) {
         personalBoost = 1.0 + Math.min(matches.length * 0.08, 0.25);

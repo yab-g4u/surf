@@ -36,17 +36,31 @@ const PLATFORM_META: Record<
   devpost: { label: "Devpost", dot: "bg-teal-600", textColor: "text-teal-700" },
   x: { label: "X", dot: "bg-zinc-800", textColor: "text-zinc-800" },
   linkedin: { label: "LinkedIn", dot: "bg-blue-600", textColor: "text-blue-700" },
-  github: { label: "GitHub", dot: "bg-emerald-600", textColor: "text-emerald-700" }
+  github: { label: "GitHub", dot: "bg-emerald-600", textColor: "text-emerald-700" },
+  web: { label: "Web", dot: "bg-zinc-500", textColor: "text-zinc-700" }
 };
 
 const DEFAULT_COLLECTIONS = [
-  "AI Jobs",
+  "Systems & Infra",
+  "AI & ML",
+  "Repos & Tools",
+  "Papers & Deep Dives",
   "Hackathons",
-  "People to Follow",
-  "Projects",
-  "Research",
-  "Ideas"
+  "Engineering Jobs"
 ];
+
+const CATEGORY_BADGE_STYLE: Record<string, string> = {
+  article: "bg-zinc-100 text-zinc-700",
+  "deep-dive": "bg-indigo-50 text-indigo-800 border border-indigo-200/70",
+  repo: "bg-emerald-50 text-emerald-800 border border-emerald-200/70",
+  paper: "bg-purple-50 text-purple-800 border border-purple-200/70",
+  tool: "bg-cyan-50 text-cyan-800 border border-cyan-200/70",
+  project: "bg-emerald-50 text-emerald-700 border border-emerald-200/60",
+  discussion: "bg-orange-50 text-orange-800 border border-orange-200/60",
+  opportunity: "bg-amber-50 text-amber-900 border border-amber-200/70",
+  person: "bg-sky-50 text-sky-800 border border-sky-200/60",
+  topic: "bg-zinc-100 text-zinc-700"
+};
 
 export function ResultCard({
   result,
@@ -64,6 +78,16 @@ export function ResultCard({
     dot: "bg-zinc-400",
     textColor: "text-zinc-600"
   };
+
+  const candidateUrl = result.canonical_url ?? result.url;
+  const safeHref = (() => {
+    try {
+      const parsed = new URL(candidateUrl);
+      return parsed.protocol === "https:" ? parsed.toString() : null;
+    } catch {
+      return null;
+    }
+  })();
 
   useEffect(() => {
     if (!showExplanation) return;
@@ -143,7 +167,11 @@ export function ResultCard({
             )}
 
             {/* Category badge */}
-            <span className="ml-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 uppercase tracking-wider">
+            <span
+              className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
+                CATEGORY_BADGE_STYLE[result.category] ?? "bg-zinc-100 text-zinc-600"
+              }`}
+            >
               {result.category}
             </span>
 
@@ -233,15 +261,19 @@ export function ResultCard({
 
           {/* Title */}
           <h2 className="mb-1.5 text-base font-semibold leading-snug text-zinc-950">
-            <a
-              href={result.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-blue-600 transition-colors inline-flex items-center gap-1"
-            >
+            {safeHref ? (
+              <a
+                href={safeHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-blue-600 transition-colors inline-flex items-center gap-1"
+              >
+                <span>{result.title ?? `${platformInfo.label} post by ${result.author ?? "developer"}`}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 text-zinc-400 transition-opacity shrink-0" />
+              </a>
+            ) : (
               <span>{result.title ?? `${platformInfo.label} post by ${result.author ?? "developer"}`}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 text-zinc-400 transition-opacity shrink-0" />
-            </a>
+            )}
           </h2>
 
           {/* Excerpt */}
@@ -386,17 +418,19 @@ export function ResultCard({
                     )}
 
                     {/* Direct link to original source verification */}
-                    <div className="mt-3 border-t border-zinc-100 pt-2">
-                      <a
-                        href={result.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-700"
-                      >
-                        <span>Verify on original {platformInfo.label} source</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
+                    {safeHref && (
+                      <div className="mt-3 border-t border-zinc-100 pt-2">
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:text-blue-700"
+                        >
+                          <span>Verify on original {platformInfo.label} source</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

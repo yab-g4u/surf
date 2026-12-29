@@ -1,0 +1,141 @@
+# Surf self-hosted SearXNG configuration
+# Scoped strictly to developer, AI engineering, software engineering,
+# hackathons, builder projects, and technical hiring discovery.
+use_default_settings: true
+
+general:
+  debug: false
+  instance_name: "Surf Discovery Engine"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "en"
+  ban_time_on_fail: 5
+  max_ban_time_on_fail: 120
+  formats:
+    - html
+    - json
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  # Inject via SEARXNG_SECRET in docker-compose.yml / environment.
+  secret_key: "${SEARXNG_SECRET}"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+valkey:
+  url: valkey://valkey:6379/0
+
+ui:
+  static_use_hash: true
+  default_theme: simple
+  query_in_title: false
+
+engines:
+  # --- Enabled high-signal general web engines (strong site: operator support) ---
+  - name: google
+    engine: google
+    shortcut: g
+    disabled: false
+
+  - name: bing
+    engine: bing
+    shortcut: bi
+    disabled: false
+
+  - name: duckduckgo
+    engine: duckduckgo
+    shortcut: ddg
+    disabled: false
+
+  - name: brave
+    engine: brave
+    shortcut: br
+    disabled: false
+
+  # --- Enabled developer, research, and community engines ---
+  - name: github
+    engine: github
+    shortcut: gh
+    disabled: false
+
+  - name: reddit
+    engine: reddit
+    shortcut: re
+    disabled: false
+
+  - name: arxiv
+    engine: arxiv
+    shortcut: arx
+    disabled: false
+
+  - name: stackoverflow
+    engine: stackoverflow
+    shortcut: so
+    disabled: false
+
+  - name: huggingface
+    engine: huggingface
+    shortcut: hf
+    disabled: false
+
+  # --- Explicitly disabled news, politics, tabloid, entertainment, and shopping engines ---
+  - name: google news
+    disabled: true
+  - name: bing news
+    disabled: true
+  - name: duckduckgo news
+    disabled: true
+  - name: yahoo news
+    disabled: true
+  - name: reuters
+    disabled: true
+  - name: wikinews
+    disabled: true
+  - name: piratebay
+    disabled: true
+  - name: tmdb
+    disabled: true
+  - name: imdb
+    disabled: true
+  - name: soundcloud
+    disabled: true
+  - name: spotify
+    disabled: true
+  - name: youtube
+    disabled: true
+  - name: dailymotion
+    disabled: true
+  - name: vimeo
+    disabled: true
+  - name: pinterest
+    disabled: true
+  - name: flickr
+    disabled: true
+  - name: unsplash
+    disabled: true
+  - name: amazon
+    disabled: true
+  - name: ebay
+    disabled: true
+  - name: openstreetmap
+    disabled: true
+  - name: currency
+    disabled: true
+  - name: dictzone
+    disabled: true
+  - name: mymemory translated
+    disabled: true
+  - name: bing images
+    disabled: true
+  - name: google images
+    disabled: true
+  - name: bing videos
+    disabled: true
+  - name: google videos
+    disabled: true
