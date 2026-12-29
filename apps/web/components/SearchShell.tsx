@@ -25,9 +25,11 @@ import {
   XCircle,
   RefreshCw,
   Wifi,
-  WifiOff
+  WifiOff,
+  Globe
 } from "lucide-react";
 import { ResultCard } from "./ResultCard";
+import { WebSearchView } from "./WebSearchView";
 import { AskSurfView } from "./AskSurfView";
 import { OpportunityRadar } from "./OpportunityRadar";
 import { SurfDigest } from "./SurfDigest";
@@ -95,7 +97,7 @@ function useDebounced<T>(value: T, delayMs: number): T {
 
 export function SearchShell() {
   const [activeTab, setActiveTab] = useState<
-    "search" | "ask" | "radar" | "saved" | "digest" | "people" | "projects" | "graph" | "sources"
+    "search" | "web" | "ask" | "radar" | "saved" | "digest" | "people" | "projects" | "graph" | "sources"
   >("search");
 
   // Search State
@@ -176,10 +178,10 @@ export function SearchShell() {
         status: "unreachable",
         ok: false,
         configured: false,
-        url: null,
         rawResults: 0,
         latencyMs: 0,
         message: `SearXNG Unreachable: ${msg}`,
+        errorCode: "NETWORK_ERROR",
         error: msg,
         checkedAt: new Date().toISOString()
       });
@@ -412,6 +414,7 @@ export function SearchShell() {
 
   const navItems = [
     { id: "search", label: "Search", icon: Search, badge: null },
+    { id: "web", label: "Web Search", icon: Globe, badge: null },
     { id: "ask", label: "Ask Surf", icon: Sparkles, badge: "AI" },
     { id: "radar", label: "Radar", icon: Compass, badge: "Feed" },
     { id: "saved", label: "Saved", icon: Bookmark, badge: savedItems.length || null },
@@ -469,9 +472,11 @@ export function SearchShell() {
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-mono transition ${
                 searxngHealth?.ok
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  : searxngHealth
-                    ? "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100"
-                    : "border-zinc-200 bg-zinc-50 text-zinc-500"
+                  : searxngHealth?.status === "unconfigured"
+                    ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    : searxngHealth
+                      ? "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100"
+                      : "border-zinc-200 bg-zinc-50 text-zinc-500"
               }`}
               title={searxngHealth?.message ?? "Checking SearXNG connection..."}
             >
@@ -479,17 +484,21 @@ export function SearchShell() {
                 <RefreshCw className="h-3 w-3 animate-spin" />
               ) : searxngHealth?.ok ? (
                 <Wifi className="h-3 w-3 text-emerald-600" />
+              ) : searxngHealth?.status === "unconfigured" ? (
+                <AlertTriangle className="h-3 w-3 text-amber-600" />
               ) : (
                 <WifiOff className="h-3 w-3 text-rose-600" />
               )}
-              <span className="hidden md:inline max-w-[200px] truncate">
+              <span className="hidden md:inline max-w-[210px] truncate">
                 {checkingHealth
                   ? "Checking SearXNG..."
                   : searxngHealth?.ok
                     ? "Live SearXNG Connected"
-                    : searxngHealth
-                      ? "SearXNG Unreachable"
-                      : "SearXNG..."}
+                    : searxngHealth?.status === "unconfigured"
+                      ? "SearXNG Not Configured"
+                      : searxngHealth
+                        ? "SearXNG Unreachable"
+                        : "SearXNG..."}
               </span>
             </button>
             <LocalFirstPopover
@@ -511,6 +520,17 @@ export function SearchShell() {
             }`}
           >
             Search
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("web")}
+            className={`rounded-md px-3 py-1 transition ${
+              activeTab === "web"
+                ? "bg-white text-zinc-950 font-semibold shadow-subtle"
+                : "hover:text-zinc-900"
+            }`}
+          >
+            Web
           </button>
           <button
             type="button"
@@ -838,41 +858,50 @@ export function SearchShell() {
                   )}
 
                   {/* Explicit Live SearXNG Status / Error Banner */}
-                  {!loading && (searchError || (liveDiscovery && liveDiscovery.enabled)) && (
-                    <div
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
-                        searchError || (liveDiscovery && !liveDiscovery.ok)
-                          ? "border-rose-200 bg-rose-50 text-rose-900"
-                          : liveDiscovery && liveDiscovery.accepted === 0
+                  {!loading &&
+                    (searchError ||
+                      (liveDiscovery &&
+                        (liveDiscovery.enabled || liveDiscovery.errorCode === "NOT_CONFIGURED"))) && (
+                      <div
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+                          liveDiscovery?.errorCode === "NOT_CONFIGURED"
                             ? "border-amber-200 bg-amber-50 text-amber-900"
-                            : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {searchError || (liveDiscovery && !liveDiscovery.ok) ? (
-                          <WifiOff className="h-3.5 w-3.5 shrink-0 text-rose-600" />
-                        ) : liveDiscovery && liveDiscovery.accepted === 0 ? (
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                        ) : (
-                          <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            : searchError || (liveDiscovery && !liveDiscovery.ok)
+                              ? "border-rose-200 bg-rose-50 text-rose-900"
+                              : liveDiscovery && liveDiscovery.accepted === 0
+                                ? "border-amber-200 bg-amber-50 text-amber-900"
+                                : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {liveDiscovery?.errorCode === "NOT_CONFIGURED" ? (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          ) : searchError || (liveDiscovery && !liveDiscovery.ok) ? (
+                            <WifiOff className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                          ) : liveDiscovery && liveDiscovery.accepted === 0 ? (
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          ) : (
+                            <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          )}
+                          <span className="font-medium truncate">
+                            {liveDiscovery?.errorCode === "NOT_CONFIGURED"
+                              ? "SearXNG Not Configured — set SEARXNG_BASE_URL to enable live web search"
+                              : searchError
+                                ? `SearXNG Unreachable: ${searchError}`
+                                : liveDiscovery?.ok
+                                  ? liveDiscovery.accepted === 0
+                                    ? `0 live matches (${liveDiscovery.fetched} raw fetched${liveDiscovery.intent ? ` · intent: ${liveDiscovery.intent}` : ""})`
+                                    : `Live SearXNG Connected · ${liveDiscovery.fetched} fetched · ${liveDiscovery.accepted} accepted${liveDiscovery.cached ? " (cached)" : ""}`
+                                  : liveDiscovery?.statusLabel ?? `SearXNG Unreachable: ${liveDiscovery?.error ?? "unknown error"}`}
+                          </span>
+                        </div>
+                        {liveDiscovery?.latencyMs !== undefined && liveDiscovery.latencyMs > 0 && (
+                          <span className="font-mono text-[11px] opacity-75">
+                            {liveDiscovery.latencyMs}ms
+                          </span>
                         )}
-                        <span className="font-medium truncate">
-                          {searchError
-                            ? `SearXNG Unreachable: ${searchError}`
-                            : liveDiscovery?.ok
-                              ? liveDiscovery.accepted === 0
-                                ? `0 live matches (${liveDiscovery.fetched} raw fetched${liveDiscovery.intent ? ` · intent: ${liveDiscovery.intent}` : ""})`
-                                : `Live SearXNG Connected · ${liveDiscovery.fetched} fetched · ${liveDiscovery.accepted} accepted${liveDiscovery.cached ? " (cached)" : ""}`
-                              : liveDiscovery?.statusLabel ?? `SearXNG Unreachable: ${liveDiscovery?.error ?? "unknown error"}`}
-                        </span>
                       </div>
-                      {liveDiscovery?.latencyMs !== undefined && liveDiscovery.latencyMs > 0 && (
-                        <span className="font-mono text-[11px] opacity-75">
-                          {liveDiscovery.latencyMs}ms
-                        </span>
-                      )}
-                    </div>
-                  )}
+                    )}
 
                   {/* Results Count & Keyboard Shortcut Info */}
                   <div className="flex items-center justify-between text-xs text-zinc-400 font-mono px-1">
@@ -1076,6 +1105,9 @@ export function SearchShell() {
               )}
             </div>
           )}
+
+          {/* TAB 1B: WEB SEARCH (LIVE SEARXNG) */}
+          {activeTab === "web" && <WebSearchView />}
 
           {/* TAB 2: ASK SURF */}
           {activeTab === "ask" && (

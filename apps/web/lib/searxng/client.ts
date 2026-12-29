@@ -1,6 +1,7 @@
 import type {
   SearxngApiResponse,
   SearxngClientResult,
+  SearxngErrorCode,
   SearxngHealthResult,
   SearxngSearchParams
 } from "./types";
@@ -10,12 +11,11 @@ interface CacheEntry {
   value: SearxngClientResult;
 }
 
-export const DEFAULT_SEARXNG_URL = "http://localhost:8080";
-const DEFAULT_TIMEOUT_MS = 5000;
-const HEALTH_TIMEOUT_MS = 3500;
+const DEFAULT_TIMEOUT_MS = 6000;
+const HEALTH_TIMEOUT_MS = 4000;
 const DEFAULT_CACHE_TTL_MS = 120_000; // 2 minutes
 const MAX_CACHE_ENTRIES = 100;
-const MAX_RESULTS_PER_QUERY = 25;
+const MAX_RAW_RESULTS_PER_QUERY = 50;
 
 export interface SearxngClientConfig {
   baseUrl?: string;
@@ -24,29 +24,55 @@ export interface SearxngClientConfig {
   fetchImpl?: typeof fetch;
 }
 
+export interface ResolvedBaseUrl {
+  url: string | null;
+  errorCode?: SearxngErrorCode;
+  error?: string;
+}
+
 /**
- * Validates and normalizes the configured SearXNG base URL.
- * Defaults to http://localhost:8080 when SEARXNG_URL is not set.
- * Passing an explicit empty string disables SearXNG (useful in unit tests).
+ * Validates and resolves the configured SearXNG base URL strictly from
+ * SEARXNG_BASE_URL (or legacy SEARXNG_URL). Never falls back to a hardcoded
+ * public instance or localhost guess.
  * Only http: and https: schemes are permitted.
  */
-export function resolveSearxngBaseUrl(explicit?: string): string | null {
+export function resolveSearxngBaseUrlDetailed(explicit?: string): ResolvedBaseUrl {
   const raw =
     explicit !== undefined
       ? explicit.trim()
-      : (process.env.SEARXNG_URL?.trim() || DEFAULT_SEARXNG_URL);
+      : (process.env.SEARXNG_BASE_URL?.trim() || process.env.SEARXNG_URL?.trim() || "");
 
-  if (!raw) return null;
+  if (!raw) {
+    return {
+      url: null,
+      errorCode: "NOT_CONFIGURED",
+      error: "SEARXNG_BASE_URL is not configured. Set SEARXNG_BASE_URL in your server environment to point to a SearXNG instance with JSON format enabled."
+    };
+  }
 
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
+      return {
+        url: null,
+        errorCode: "INVALID_URL",
+        error: "SEARXNG_BASE_URL must use http:// or https://."
+      };
     }
-    return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+    return {
+      url: parsed.origin + parsed.pathname.replace(/\/+$/, "")
+    };
   } catch {
-    return null;
+    return {
+      url: null,
+      errorCode: "INVALID_URL",
+      error: "SEARXNG_BASE_URL is not a valid URL."
+    };
   }
+}
+
+export function resolveSearxngBaseUrl(explicit?: string): string | null {
+  return resolveSearxngBaseUrlDetailed(explicit).url;
 }
 
 function resolvePositiveInt(val: string | undefined, fallback: number, max: number): number {
@@ -132,32 +158,33 @@ export class SearxngClient {
   }
 
   /**
-   * Executes a JSON search against self-hosted SearXNG.
-   * Logs outgoing URL, HTTP status, and raw result count on every live call.
-   * Never throws or substitutes mock data on failure.
+   * Executes a JSON search against the configured SearXNG instance.
+   * Logs outgoing URL, HTTP status, and raw result count on the server only.
+   * Never throws or substitutes fake/mock results on failure.
    */
   public async search(params: SearxngSearchParams): Promise<SearxngClientResult> {
     const start = Date.now();
-    const baseUrl = resolveSearxngBaseUrl(this.explicitBaseUrl);
+    const resolved = resolveSearxngBaseUrlDetailed(this.explicitBaseUrl);
 
-    if (!baseUrl) {
-      const error = "SearXNG URL is invalid or disabled";
-      console.warn(`[searxng] SKIPPED: ${error}`);
+    if (!resolved.url) {
+      const error = resolved.error ?? "SEARXNG_BASE_URL is not configured.";
+      console.warn(`[searxng] SKIPPED (${resolved.errorCode}): ${error}`);
       return {
         ok: false,
         results: [],
         cached: false,
         latencyMs: 0,
         rawCount: 0,
+        errorCode: resolved.errorCode ?? "NOT_CONFIGURED",
         error
       };
     }
 
-    const requestUrl = this.buildRequestUrl(baseUrl, params);
+    const requestUrl = this.buildRequestUrl(resolved.url, params);
     const cached = this.getCached(requestUrl);
     if (cached) {
       console.info(
-        `[searxng] CACHE HIT ${requestUrl} | raw_results=${cached.results.length}`
+        `[searxng] CACHE HIT category=${params.categories?.join(",") ?? "general"} page=${params.pageno ?? 1} | raw_results=${cached.results.length}`
       );
       return cached;
     }
@@ -170,7 +197,7 @@ export class SearxngClient {
         method: "GET",
         headers: {
           Accept: "application/json",
-          "User-Agent": "Surf-Search/1.0 (+local-engineering-discovery)"
+          "User-Agent": "Surf-Search/1.0 (+searxng-integration)"
         },
         redirect: "error",
         signal: controller.signal
@@ -180,9 +207,9 @@ export class SearxngClient {
       const contentType = response.headers.get("content-type") ?? "";
 
       if (!response.ok) {
-        const error = `HTTP ${response.status}${
-          contentType && !contentType.includes("application/json")
-            ? ` (received ${contentType.split(";")[0]}, expected application/json from SearXNG)`
+        const error = `SearXNG returned HTTP ${response.status}${
+          contentType && !contentType.toLowerCase().includes("json")
+            ? ` (received ${contentType.split(";")[0]}, expected application/json)`
             : ""
         }`;
         console.error(
@@ -196,12 +223,13 @@ export class SearxngClient {
           requestUrl,
           statusCode: response.status,
           rawCount: 0,
+          errorCode: "HTTP_ERROR",
           error
         };
       }
 
       if (contentType && !contentType.toLowerCase().includes("json")) {
-        const error = `Expected JSON from SearXNG /search?format=json but received ${contentType.split(";")[0]}`;
+        const error = `Expected JSON from SearXNG /search?format=json but received ${contentType.split(";")[0]}. Verify JSON format is enabled in SearXNG settings.`;
         console.error(
           `[searxng] GET ${requestUrl} -> HTTP ${response.status} | raw_results=0 | ${latencyMs}ms | ${error}`
         );
@@ -213,6 +241,7 @@ export class SearxngClient {
           requestUrl,
           statusCode: response.status,
           rawCount: 0,
+          errorCode: "NON_JSON",
           error
         };
       }
@@ -221,36 +250,45 @@ export class SearxngClient {
       const allRaw = Array.isArray(payload?.results) ? payload.results : [];
       const rawResults = allRaw
         .filter((r) => r && typeof r.url === "string")
-        .slice(0, MAX_RESULTS_PER_QUERY);
+        .slice(0, MAX_RAW_RESULTS_PER_QUERY);
+
+      const suggestions = Array.isArray(payload?.suggestions)
+        ? payload.suggestions.filter((s): s is string => typeof s === "string").slice(0, 8)
+        : [];
 
       const unresponsiveEngines = Array.isArray(payload?.unresponsive_engines)
         ? payload.unresponsive_engines.map((pair) => String(pair?.[0] ?? "")).filter(Boolean)
-        : undefined;
+        : [];
 
       console.info(
-        `[searxng] GET ${requestUrl} -> HTTP ${response.status} | raw_results=${allRaw.length} | usable=${rawResults.length} | ${latencyMs}ms`
+        `[searxng] GET ${requestUrl} -> HTTP ${response.status} | raw_results=${allRaw.length} | usable=${rawResults.length} | unresponsive=${unresponsiveEngines.length} | ${latencyMs}ms`
       );
 
       const result: SearxngClientResult = {
         ok: true,
         results: rawResults,
+        suggestions,
+        numberOfResults:
+          typeof payload?.number_of_results === "number" && Number.isFinite(payload.number_of_results)
+            ? payload.number_of_results
+            : undefined,
         cached: false,
         latencyMs,
         requestUrl,
         statusCode: response.status,
         rawCount: allRaw.length,
-        unresponsiveEngines
+        unresponsiveEngines: unresponsiveEngines.length > 0 ? unresponsiveEngines : undefined
       };
 
       this.setCached(requestUrl, result);
       return result;
     } catch (err) {
       const latencyMs = Date.now() - start;
-      const message =
-        err instanceof Error
-          ? err.name === "AbortError"
-            ? `Request timed out after ${this.timeoutMs}ms`
-            : err.message
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      const message = isTimeout
+        ? `SearXNG request timed out after ${this.timeoutMs}ms`
+        : err instanceof Error
+          ? err.message
           : "SearXNG unreachable";
 
       console.error(
@@ -264,6 +302,7 @@ export class SearxngClient {
         latencyMs,
         requestUrl,
         rawCount: 0,
+        errorCode: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
         error: message
       };
     } finally {
@@ -272,29 +311,32 @@ export class SearxngClient {
   }
 
   /**
-   * Probes the live SearXNG instance and returns structured connection status.
+   * Probes the configured SearXNG instance without exposing the private
+   * SEARXNG_BASE_URL value to frontend clients.
    */
   public async healthCheck(): Promise<SearxngHealthResult> {
     const start = Date.now();
     const checkedAt = new Date().toISOString();
-    const baseUrl = resolveSearxngBaseUrl(this.explicitBaseUrl);
+    const resolved = resolveSearxngBaseUrlDetailed(this.explicitBaseUrl);
 
-    if (!baseUrl) {
-      const error = "SEARXNG_URL is not configured or invalid";
+    if (!resolved.url) {
+      const isUnconfigured = resolved.errorCode === "NOT_CONFIGURED";
       return {
-        status: "unreachable",
+        status: isUnconfigured ? "unconfigured" : "unreachable",
         ok: false,
-        configured: false,
-        url: null,
+        configured: !isUnconfigured,
         rawResults: 0,
         latencyMs: 0,
-        message: `SearXNG Unreachable: ${error}`,
-        error,
+        message: isUnconfigured
+          ? "SearXNG Not Configured (set SEARXNG_BASE_URL)"
+          : `SearXNG Configuration Invalid: ${resolved.error}`,
+        errorCode: resolved.errorCode,
+        error: resolved.error,
         checkedAt
       };
     }
 
-    const probeUrl = `${baseUrl}/search?q=software+engineering&format=json`;
+    const probeUrl = `${resolved.url}/search?q=test&format=json`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(this.timeoutMs, HEALTH_TIMEOUT_MS));
 
@@ -312,38 +354,34 @@ export class SearxngClient {
       const contentType = response.headers.get("content-type") ?? "";
 
       if (!response.ok) {
-        const error = `HTTP ${response.status} from ${probeUrl}`;
-        console.error(`[searxng:health] ${error} (${latencyMs}ms)`);
+        const error = `SearXNG returned HTTP ${response.status}`;
+        console.error(`[searxng:health] ${probeUrl} -> HTTP ${response.status} (${latencyMs}ms)`);
         return {
           status: "unreachable",
           ok: false,
           configured: true,
-          url: baseUrl,
-          requestUrl: probeUrl,
           statusCode: response.status,
-          contentType: contentType || undefined,
           rawResults: 0,
           latencyMs,
           message: `SearXNG Unreachable: HTTP ${response.status}`,
+          errorCode: "HTTP_ERROR",
           error,
           checkedAt
         };
       }
 
       if (contentType && !contentType.toLowerCase().includes("json")) {
-        const error = `Expected JSON response, got ${contentType.split(";")[0]} (check that search.formats includes json in searxng/settings.yml and SEARXNG_URL points to SearXNG)`;
-        console.error(`[searxng:health] ${error} (${latencyMs}ms)`);
+        const error = `Expected JSON response, got ${contentType.split(";")[0]}. Ensure json format is enabled in SearXNG.`;
+        console.error(`[searxng:health] ${probeUrl} -> non-JSON ${contentType} (${latencyMs}ms)`);
         return {
           status: "unreachable",
           ok: false,
           configured: true,
-          url: baseUrl,
-          requestUrl: probeUrl,
           statusCode: response.status,
-          contentType,
           rawResults: 0,
           latencyMs,
-          message: `SearXNG Unreachable: ${error}`,
+          message: `SearXNG Unreachable: non-JSON response`,
+          errorCode: "NON_JSON",
           error,
           checkedAt
         };
@@ -356,41 +394,37 @@ export class SearxngClient {
         : undefined;
 
       console.info(
-        `[searxng:health] GET ${probeUrl} -> HTTP ${response.status} | raw_results=${rawResults} | ${latencyMs}ms`
+        `[searxng:health] ${probeUrl} -> HTTP ${response.status} | raw_results=${rawResults} | ${latencyMs}ms`
       );
 
       return {
         status: "connected",
         ok: true,
         configured: true,
-        url: baseUrl,
-        requestUrl: probeUrl,
         statusCode: response.status,
-        contentType: contentType || "application/json",
         rawResults,
         latencyMs,
         message: "Live SearXNG Connected",
-        unresponsiveEngines,
+        unresponsiveEngines: unresponsiveEngines && unresponsiveEngines.length > 0 ? unresponsiveEngines : undefined,
         checkedAt
       };
     } catch (err) {
       const latencyMs = Date.now() - start;
-      const error =
-        err instanceof Error
-          ? err.name === "AbortError"
-            ? `Timed out after ${Math.min(this.timeoutMs, HEALTH_TIMEOUT_MS)}ms`
-            : err.message
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      const error = isTimeout
+        ? `Timed out after ${Math.min(this.timeoutMs, HEALTH_TIMEOUT_MS)}ms`
+        : err instanceof Error
+          ? err.message
           : "Connection failed";
-      console.error(`[searxng:health] GET ${probeUrl} -> FAILED (${error}) | ${latencyMs}ms`);
+      console.error(`[searxng:health] ${probeUrl} -> FAILED (${error}) | ${latencyMs}ms`);
       return {
         status: "unreachable",
         ok: false,
         configured: true,
-        url: baseUrl,
-        requestUrl: probeUrl,
         rawResults: 0,
         latencyMs,
         message: `SearXNG Unreachable: ${error}`,
+        errorCode: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
         error,
         checkedAt
       };

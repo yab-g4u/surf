@@ -43,7 +43,9 @@ export async function discoverAndIngest(
   const trimmed = rawQuery.trim();
 
   if (!trimmed || !client.isConfigured()) {
-    const error = !trimmed ? "Empty query" : "SEARXNG_URL is not configured";
+    const error = !trimmed
+      ? "Empty query"
+      : "SEARXNG_BASE_URL is not configured. Set SEARXNG_BASE_URL in your server environment.";
     return {
       meta: {
         enabled: client.isConfigured(),
@@ -53,7 +55,8 @@ export async function discoverAndIngest(
         ingested: 0,
         cached: false,
         latencyMs: 0,
-        statusLabel: client.isConfigured() ? "0 live matches" : `SearXNG Unreachable: ${error}`,
+        statusLabel: client.isConfigured() ? "0 live matches" : "SearXNG Not Configured",
+        errorCode: !trimmed ? "INVALID_QUERY" : "NOT_CONFIGURED",
         error
       },
       documents: []
@@ -73,9 +76,10 @@ export async function discoverAndIngest(
   const response = await client.search(params);
   if (!response.ok) {
     const errorMsg = response.error ?? "Unknown SearXNG error";
+    const isUnconfigured = response.errorCode === "NOT_CONFIGURED";
     return {
       meta: {
-        enabled: true,
+        enabled: !isUnconfigured,
         ok: false,
         fetched: 0,
         accepted: 0,
@@ -83,9 +87,11 @@ export async function discoverAndIngest(
         cached: response.cached,
         latencyMs: response.latencyMs,
         intent: params.intent,
-        requestUrl: response.requestUrl,
         statusCode: response.statusCode,
-        statusLabel: `SearXNG Unreachable: ${errorMsg}`,
+        statusLabel: isUnconfigured
+          ? "SearXNG Not Configured"
+          : `SearXNG Unreachable: ${errorMsg}`,
+        errorCode: response.errorCode,
         error: errorMsg
       },
       documents: []
@@ -121,7 +127,6 @@ export async function discoverAndIngest(
       cached: response.cached,
       latencyMs: response.latencyMs,
       intent: params.intent,
-      requestUrl: response.requestUrl,
       statusCode: response.statusCode,
       statusLabel
     },

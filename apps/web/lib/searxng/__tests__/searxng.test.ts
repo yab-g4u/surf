@@ -17,7 +17,8 @@ import {
   extractGraphSignals,
   normalizeSearxngResult
 } from "../normalizer";
-import { SearxngClient } from "../client";
+import { resolveSearxngBaseUrlDetailed, SearxngClient } from "../client";
+import { executeSearxngWebSearch } from "../service";
 import {
   askSurfGrounded,
   buildGroundedSourceBlocks,
@@ -428,7 +429,11 @@ describe("SearXNG Client & Graceful Fallback", () => {
     assert.equal(health.status, "unreachable");
     assert.equal(health.ok, false);
     assert.equal(health.statusCode, 404);
+    assert.equal(health.errorCode, "HTTP_ERROR");
     assert.ok(health.message.includes("SearXNG Unreachable"));
+    assert.equal("url" in health, false);
+    assert.equal("requestUrl" in health, false);
+    assert.equal("requestUrl" in liveDiscovery, false);
 
     const emptyClient = new SearxngClient({
       baseUrl: "http://127.0.0.1:8080",
@@ -647,3 +652,193 @@ describe("Redirect Unwrapping, Canonical URL Integrity & Ask Surf Citations", ()
     assert.equal(typeof top.rrf_score, "number");
   });
 });
+
+describe("SearXNG Modular Web Search Service (general / news / images / pagination / language)", () => {
+  const prevBaseUrl = process.env.SEARXNG_BASE_URL;
+  const prevLegacyUrl = process.env.SEARXNG_URL;
+
+  afterEach(() => {
+    if (prevBaseUrl === undefined) delete process.env.SEARXNG_BASE_URL;
+    else process.env.SEARXNG_BASE_URL = prevBaseUrl;
+    if (prevLegacyUrl === undefined) delete process.env.SEARXNG_URL;
+    else process.env.SEARXNG_URL = prevLegacyUrl;
+  });
+
+  it("returns NOT_CONFIGURED without fabricating results when SEARXNG_BASE_URL is unset", async () => {
+    delete process.env.SEARXNG_BASE_URL;
+    delete process.env.SEARXNG_URL;
+
+    const resolved = resolveSearxngBaseUrlDetailed();
+    assert.equal(resolved.url, null);
+    assert.equal(resolved.errorCode, "NOT_CONFIGURED");
+
+    const client = new SearxngClient();
+    const health = await client.healthCheck();
+    assert.equal(health.status, "unconfigured");
+    assert.equal(health.ok, false);
+    assert.equal(health.configured, false);
+    assert.equal(health.errorCode, "NOT_CONFIGURED");
+    assert.equal("url" in health, false);
+
+    const res = await executeSearxngWebSearch({ query: "distributed systems" }, client);
+    assert.equal(res.ok, false);
+    assert.equal(res.errorCode, "NOT_CONFIGURED");
+    assert.deepEqual(res.results, []);
+
+    const { liveDiscovery } = await searchWithLiveDiscovery("distributed systems", {
+      searxngClient: client
+    });
+    assert.equal(liveDiscovery.ok, false);
+    assert.equal(liveDiscovery.errorCode, "NOT_CONFIGURED");
+    assert.equal(liveDiscovery.statusLabel, "SearXNG Not Configured");
+    assert.equal("requestUrl" in liveDiscovery, false);
+  });
+
+  it("validates empty, control-char, and overlong queries", async () => {
+    const mockClient = new SearxngClient({
+      baseUrl: "https://search.example.test",
+      fetchImpl: async () => {
+        throw new Error("Should not call upstream for invalid query");
+      }
+    });
+
+    const empty = await executeSearxngWebSearch({ query: "   \u0000\u0007  " }, mockClient);
+    assert.equal(empty.ok, false);
+    assert.equal(empty.errorCode, "INVALID_QUERY");
+
+    const tooLong = await executeSearxngWebSearch({ query: "a".repeat(245) }, mockClient);
+    assert.equal(tooLong.ok, false);
+    assert.equal(tooLong.errorCode, "INVALID_QUERY");
+  });
+
+  it("normalizes general, news, and image results with HTTPS enforcement, pagination, language, limits, and unresponsive engines", async () => {
+    const capturedUrls: URL[] = [];
+    const mockClient = new SearxngClient({
+      baseUrl: "https://search.example.test",
+      cacheTtlMs: 0,
+      fetchImpl: async (input) => {
+        const u = new URL(String(input));
+        capturedUrls.push(u);
+        const cat = u.searchParams.get("categories");
+        if (cat === "images") {
+          return new Response(
+            JSON.stringify({
+              number_of_results: 42,
+              results: [
+                {
+                  url: "https://example.org/arch-page",
+                  title: "System Diagram",
+                  img_src: "https://cdn.example.org/arch.png",
+                  thumbnail_src: "https://cdn.example.org/arch-thumb.png",
+                  engine: "unsplash"
+                },
+                {
+                  url: "https://example.org/insecure-img",
+                  title: "Insecure HTTP Image",
+                  img_src: "http://cdn.example.org/http-only.png",
+                  thumbnail_src: "http://cdn.example.org/http-only-thumb.png",
+                  engine: "bing"
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            number_of_results: 120,
+            suggestions: ["raft consensus paper"],
+            unresponsive_engines: [["brave", "timeout"]],
+            results: [
+              {
+                url: "https://news.example.org/story-1?utm_source=sx",
+                title: "<b>Kernel</b> Release",
+                content: "<p>Linux 7.0 ships scheduler improvements.</p>",
+                engine: "duckduckgo",
+                engines: ["duckduckgo", "google"],
+                publishedDate: "2026-12-01T12:00:00Z",
+                source: "Kernel News"
+              },
+              {
+                url: "http://insecure.example.org/drop-me",
+                title: "HTTP link",
+                content: "Should be dropped"
+              },
+              {
+                url: "https://news.example.org/story-2",
+                title: "Second Story",
+                content: "Should be trimmed by limit=1",
+                engine: "google"
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+    });
+
+    const news = await executeSearxngWebSearch(
+      { query: "linux\t\nkernel", category: "news", page: 2, limit: 1, language: "fr", timeRange: "week" },
+      mockClient
+    );
+    assert.equal(news.ok, true);
+    assert.equal(news.query, "linux kernel");
+    assert.equal(news.category, "news");
+    assert.equal(news.page, 2);
+    assert.equal(news.limit, 1);
+    assert.equal(news.language, "fr");
+    assert.equal(news.totalReturned, 1);
+    assert.equal(news.results[0].title, "Kernel Release");
+    assert.equal(news.results[0].snippet, "Linux 7.0 ships scheduler improvements.");
+    assert.equal(news.results[0].url, "https://news.example.org/story-1");
+    assert.equal(news.results[0].sourceName, "Kernel News");
+    assert.equal(news.hasMore, true);
+    assert.deepEqual(news.suggestions, ["raft consensus paper"]);
+    assert.deepEqual(news.unresponsiveEngines, ["brave"]);
+
+    assert.equal(capturedUrls[0].searchParams.get("format"), "json");
+    assert.equal(capturedUrls[0].searchParams.get("categories"), "news");
+    assert.equal(capturedUrls[0].searchParams.get("pageno"), "2");
+    assert.equal(capturedUrls[0].searchParams.get("language"), "fr");
+    assert.equal(capturedUrls[0].searchParams.get("time_range"), "week");
+
+    const images = await executeSearxngWebSearch(
+      { query: "architecture", category: "images", language: "all" },
+      mockClient
+    );
+    assert.equal(images.ok, true);
+    assert.equal(capturedUrls[1].searchParams.get("language"), null);
+    assert.equal(images.results[0].imageUrl, "https://cdn.example.org/arch.png");
+    assert.equal(images.results[0].thumbnailUrl, "https://cdn.example.org/arch-thumb.png");
+    assert.equal(images.results[1].imageUrl, null);
+    assert.equal(images.results[1].thumbnailUrl, null);
+  });
+
+  it("maps timeouts and non-JSON responses to explicit error codes", async () => {
+    const timeoutClient = new SearxngClient({
+      baseUrl: "https://search.example.test",
+      timeoutMs: 20,
+      fetchImpl: async () => {
+        const err = new Error("aborted");
+        err.name = "AbortError";
+        throw err;
+      }
+    });
+    const tRes = await executeSearxngWebSearch({ query: "rust" }, timeoutClient);
+    assert.equal(tRes.ok, false);
+    assert.equal(tRes.errorCode, "TIMEOUT");
+
+    const htmlClient = new SearxngClient({
+      baseUrl: "https://search.example.test",
+      fetchImpl: async () =>
+        new Response("<html><body>JSON disabled</body></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" }
+        })
+    });
+    const hRes = await executeSearxngWebSearch({ query: "rust" }, htmlClient);
+    assert.equal(hRes.ok, false);
+    assert.equal(hRes.errorCode, "NON_JSON");
+  });
+});
+

@@ -119,9 +119,9 @@ export interface SearchResponse {
     cached: boolean;
     latencyMs: number;
     intent?: string;
-    requestUrl?: string;
     statusCode?: number;
     statusLabel?: string;
+    errorCode?: string;
     error?: string;
   };
   debug?: {
@@ -172,17 +172,15 @@ export interface AskSurfResponse {
 }
 
 export interface SearxngHealthInfo {
-  status: "connected" | "unreachable";
+  status: "unconfigured" | "connected" | "unreachable";
   ok: boolean;
   configured: boolean;
-  url: string | null;
-  requestUrl?: string;
   statusCode?: number;
-  contentType?: string;
   rawResults: number;
   latencyMs: number;
   message: string;
   unresponsiveEngines?: string[];
+  errorCode?: string;
   error?: string;
   checkedAt: string;
 }
