@@ -45,6 +45,18 @@ import {
   SearchResult,
   TemporalIntentInfo
 } from "./types";
+import { isSafeHttpUrl, safeHttpUrl } from "../lib/url-safety";
+
+export const DEFAULT_COLLECTIONS = [
+  "AI Jobs",
+  "Hackathons",
+  "Projects",
+  "People to Follow",
+  "Research",
+  "Ideas",
+  "Opportunity Radar",
+  "Digest Opportunities"
+];
 
 const PLATFORMS = [
   { id: "all", label: "All Sources" },
@@ -134,24 +146,53 @@ export function SearchShell() {
   ]);
   const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
 
-  // Saved items
+  // Saved items & collections
   const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
+  const [customCollections, setCustomCollections] = useState<string[]>([]);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  // Load from localStorage on mount
+  // Load from localStorage on mount with defensive validation
   useEffect(() => {
     try {
       const storedSaved = localStorage.getItem("surf_saved_items");
       if (storedSaved) {
-        setSavedItems(JSON.parse(storedSaved));
+        const parsed: unknown = JSON.parse(storedSaved);
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter(
+            (item): item is SavedItem =>
+              Boolean(item) &&
+              typeof item === "object" &&
+              typeof (item as SavedItem).id === "string" &&
+              Boolean((item as SavedItem).result) &&
+              isSafeHttpUrl((item as SavedItem).result?.url)
+          );
+          setSavedItems(valid);
+        }
+      }
+      const storedCollections = localStorage.getItem("surf_saved_collections");
+      if (storedCollections) {
+        const parsedCols: unknown = JSON.parse(storedCollections);
+        if (Array.isArray(parsedCols)) {
+          setCustomCollections(
+            parsedCols
+              .filter((c): c is string => typeof c === "string")
+              .map((c) => c.trim())
+              .filter((c) => c.length > 0 && c !== "All Items")
+          );
+        }
       }
       const storedInterests = localStorage.getItem("surf_user_interests");
       if (storedInterests) {
-        setUserInterests(JSON.parse(storedInterests));
+        const parsedInterests: unknown = JSON.parse(storedInterests);
+        if (Array.isArray(parsedInterests)) {
+          setUserInterests(
+            parsedInterests.filter((i): i is string => typeof i === "string" && i.trim().length > 0)
+          );
+        }
       }
     } catch {
-      // ignore
+      // ignore corrupted storage
     }
   }, []);
 
@@ -160,33 +201,132 @@ export function SearchShell() {
     try {
       localStorage.setItem("surf_saved_items", JSON.stringify(items));
     } catch {
-      // ignore
+      // ignore storage quota errors
+    }
+  };
+
+  const persistCustomCollections = (cols: string[]) => {
+    setCustomCollections(cols);
+    try {
+      localStorage.setItem("surf_saved_collections", JSON.stringify(cols));
+    } catch {
+      // ignore storage quota errors
     }
   };
 
   const handleSaveToggle = (result: SearchResult, collection: string) => {
-    const existing = savedItems.findIndex((s) => s.id === result.id);
-    if (existing >= 0) {
-      persistSavedItems(savedItems.filter((s) => s.id !== result.id));
+    const targetCollection = collection.trim() || "Research";
+    const existing = savedItems.find((s) => s.id === result.id);
+    if (existing) {
+      // If picking a different collection, move the item instead of deleting it
+      if (existing.collection !== targetCollection) {
+        persistSavedItems(
+          savedItems.map((s) =>
+            s.id === result.id ? { ...s, collection: targetCollection } : s
+          )
+        );
+      } else {
+        persistSavedItems(savedItems.filter((s) => s.id !== result.id));
+      }
     } else {
       const newItem: SavedItem = {
         id: result.id,
         result,
         savedAt: new Date().toISOString(),
-        collection: collection || "Research"
+        collection: targetCollection
       };
-      persistSavedItems([...savedItems, newItem]);
+      persistSavedItems([newItem, ...savedItems]);
     }
+  };
+
+  const handleMoveSavedItem = (id: string, collection: string) => {
+    const target = collection.trim() || "Research";
+    persistSavedItems(
+      savedItems.map((s) => (s.id === id ? { ...s, collection: target } : s))
+    );
   };
 
   const handleRemoveSavedItem = (id: string) => {
     persistSavedItems(savedItems.filter((s) => s.id !== id));
   };
 
+  const handleRestoreSavedItem = (item: SavedItem) => {
+    if (savedItems.some((s) => s.id === item.id)) return;
+    persistSavedItems([item, ...savedItems]);
+  };
+
   const handleUpdateNotes = (id: string, notes: string) => {
     persistSavedItems(
       savedItems.map((s) => (s.id === id ? { ...s, notes } : s))
     );
+  };
+
+  const handleCreateCollection = (name: string) => {
+    const clean = name.trim();
+    if (!clean || clean === "All Items") return false;
+    const lower = clean.toLowerCase();
+    const exists =
+      DEFAULT_COLLECTIONS.some((c) => c.toLowerCase() === lower) ||
+      customCollections.some((c) => c.toLowerCase() === lower);
+    if (exists) return false;
+    persistCustomCollections([...customCollections, clean]);
+    return true;
+  };
+
+  const handleDeleteCollection = (name: string) => {
+    if (DEFAULT_COLLECTIONS.includes(name)) return;
+    persistCustomCollections(customCollections.filter((c) => c !== name));
+    // Reassign items from the deleted folder so no saved items are lost
+    persistSavedItems(
+      savedItems.map((s) => (s.collection === name ? { ...s, collection: "Research" } : s))
+    );
+  };
+
+  const handleImportSavedItems = (incoming: SavedItem[]): { added: number; skipped: number } => {
+    const existingIds = new Set(savedItems.map((s) => s.id));
+    const existingUrls = new Set(
+      savedItems.map((s) => s.result.url.trim().toLowerCase().replace(/\/+$/, ""))
+    );
+    const toAdd: SavedItem[] = [];
+    const newCols = new Set(customCollections);
+    let skipped = 0;
+
+    for (const item of incoming) {
+      if (!item?.id || !item?.result || !isSafeHttpUrl(item.result.url)) {
+        skipped++;
+        continue;
+      }
+      const normUrl = item.result.url.trim().toLowerCase().replace(/\/+$/, "");
+      if (existingIds.has(item.id) || existingUrls.has(normUrl)) {
+        skipped++;
+        continue;
+      }
+      existingIds.add(item.id);
+      existingUrls.add(normUrl);
+      const col = (item.collection || "Research").trim() || "Research";
+      if (!DEFAULT_COLLECTIONS.includes(col) && col !== "All Items") {
+        newCols.add(col);
+      }
+      toAdd.push({
+        id: item.id,
+        result: item.result,
+        savedAt: item.savedAt || new Date().toISOString(),
+        collection: col,
+        notes: typeof item.notes === "string" ? item.notes : undefined
+      });
+    }
+
+    if (toAdd.length > 0) {
+      persistSavedItems([...toAdd, ...savedItems]);
+      if (newCols.size !== customCollections.length) {
+        persistCustomCollections(Array.from(newCols));
+      }
+    }
+    return { added: toAdd.length, skipped };
+  };
+
+  const handleClearAllSaved = () => {
+    persistSavedItems([]);
   };
 
   const handleUpdateInterests = (interests: string[]) => {
@@ -199,6 +339,27 @@ export function SearchShell() {
   };
 
   const savedIds = useMemo(() => new Set(savedItems.map((s) => s.id)), [savedItems]);
+  const savedById = useMemo(
+    () => new Map(savedItems.map((s) => [s.id, s.collection])),
+    [savedItems]
+  );
+  const allCollections = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const col of [
+      ...DEFAULT_COLLECTIONS,
+      ...customCollections,
+      ...savedItems.map((s) => s.collection)
+    ]) {
+      const clean = col.trim();
+      if (!clean || clean === "All Items") continue;
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    return list;
+  }, [customCollections, savedItems]);
 
   const debouncedQuery = useDebounced(query, 380);
 
@@ -226,8 +387,9 @@ export function SearchShell() {
           setSelectedIndex((prev) => Math.max(prev - 1, 0));
         } else if (e.key === "Enter" && document.activeElement !== inputRef.current) {
           const selected = results[selectedIndex];
-          if (selected) {
-            window.open(selected.url, "_blank", "noopener,noreferrer");
+          const url = selected ? safeHttpUrl(selected.url, "") : "";
+          if (url) {
+            window.open(url, "_blank", "noopener,noreferrer");
           }
         }
       }
@@ -851,7 +1013,10 @@ export function SearchShell() {
                                     key={result.id}
                                     result={result}
                                     isSaved={savedIds.has(result.id)}
+                                    savedCollection={savedById.get(result.id)}
+                                    collections={allCollections}
                                     onSaveToggle={handleSaveToggle}
+                                    onRemoveSaved={handleRemoveSavedItem}
                                     onSelectTag={(t) => setQuery(t)}
                                   />
                                 ))}
@@ -875,7 +1040,10 @@ export function SearchShell() {
                                     key={result.id}
                                     result={result}
                                     isSaved={savedIds.has(result.id)}
+                                    savedCollection={savedById.get(result.id)}
+                                    collections={allCollections}
                                     onSaveToggle={handleSaveToggle}
+                                    onRemoveSaved={handleRemoveSavedItem}
                                     onSelectTag={(t) => setQuery(t)}
                                   />
                                 ))}
@@ -899,7 +1067,10 @@ export function SearchShell() {
                                     key={result.id}
                                     result={result}
                                     isSaved={savedIds.has(result.id)}
+                                    savedCollection={savedById.get(result.id)}
+                                    collections={allCollections}
                                     onSaveToggle={handleSaveToggle}
+                                    onRemoveSaved={handleRemoveSavedItem}
                                     onSelectTag={(t) => setQuery(t)}
                                   />
                                 ))}
@@ -923,7 +1094,10 @@ export function SearchShell() {
                                     key={result.id}
                                     result={result}
                                     isSaved={savedIds.has(result.id)}
+                                    savedCollection={savedById.get(result.id)}
+                                    collections={allCollections}
                                     onSaveToggle={handleSaveToggle}
+                                    onRemoveSaved={handleRemoveSavedItem}
                                     onSelectTag={(t) => setQuery(t)}
                                   />
                                 ))}
@@ -946,7 +1120,10 @@ export function SearchShell() {
                                     key={result.id}
                                     result={result}
                                     isSaved={savedIds.has(result.id)}
+                                    savedCollection={savedById.get(result.id)}
+                                    collections={allCollections}
                                     onSaveToggle={handleSaveToggle}
+                                    onRemoveSaved={handleRemoveSavedItem}
                                     onSelectTag={(t) => setQuery(t)}
                                   />
                                 ))}
@@ -963,7 +1140,10 @@ export function SearchShell() {
                               result={result}
                               selected={selectedIndex === idx}
                               isSaved={savedIds.has(result.id)}
+                              savedCollection={savedById.get(result.id)}
+                              collections={allCollections}
                               onSaveToggle={handleSaveToggle}
+                              onRemoveSaved={handleRemoveSavedItem}
                               onSelectTag={(t) => setQuery(t)}
                             />
                           ))}
@@ -1019,7 +1199,10 @@ export function SearchShell() {
               userInterests={userInterests}
               onUpdateInterests={handleUpdateInterests}
               savedIds={savedIds}
+              savedById={savedById}
+              collections={allCollections}
               onSaveToggle={handleSaveToggle}
+              onRemoveSaved={handleRemoveSavedItem}
             />
           )}
 
@@ -1027,8 +1210,17 @@ export function SearchShell() {
           {activeTab === "saved" && (
             <SavedView
               savedItems={savedItems}
+              collections={allCollections}
+              customCollections={customCollections}
+              defaultCollections={DEFAULT_COLLECTIONS}
               onRemoveItem={handleRemoveSavedItem}
+              onRestoreItem={handleRestoreSavedItem}
               onUpdateNotes={handleUpdateNotes}
+              onMoveItem={handleMoveSavedItem}
+              onCreateCollection={handleCreateCollection}
+              onDeleteCollection={handleDeleteCollection}
+              onImportItems={handleImportSavedItems}
+              onClearAll={handleClearAllSaved}
             />
           )}
 

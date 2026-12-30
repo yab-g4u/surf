@@ -9,6 +9,7 @@ import {
   InterpretedChip,
   PlatformType,
   RadarItem,
+  RadarResponse,
   SearchResult
 } from "@/components/types";
 import { hasGeminiApiKey, runWithSearchGrounding } from "./gemini";
@@ -1067,42 +1068,106 @@ export async function askSurfLive(query: string): Promise<AskSurfResponse> {
 }
 
 /**
- * Live Opportunity Radar: Fetches real open Devpost hackathons & live HN/GitHub opportunities tailored to user interests.
+ * Live Opportunity Radar: Fetches real open Devpost hackathons, live Remotive remote jobs,
+ * and live HN/GitHub signals tailored to user interests.
  */
 export async function generateOpportunityRadarLive(
   userInterests: string[] = ["ai", "python", "remote"]
-): Promise<RadarItem[]> {
-  const interestsLower = userInterests.map((i) => i.trim().toLowerCase()).filter(Boolean);
-  const query = interestsLower.slice(0, 3).join(" ") || "ai";
+): Promise<RadarResponse> {
+  const seenInterest = new Set<string>();
+  const interestsLower: string[] = [];
+  for (const raw of userInterests) {
+    const clean = raw.trim().toLowerCase();
+    if (clean && !seenInterest.has(clean)) {
+      seenInterest.add(clean);
+      interestsLower.push(clean);
+    }
+  }
 
-  const [devpostRes, hnRes, ghRes] = await Promise.allSettled([
-    fetchDevpostHackathons(query.includes("ai") ? "ai" : query, { limit: 6, openOnly: true }),
-    fetchHackerNews(`${interestsLower[0] || "ai"} hiring`, { limit: 5, latest: true }),
-    fetchGitHubRepos(interestsLower.slice(0, 2).join(" ") || "ai", 3)
+  const effectiveInterests = interestsLower.length > 0 ? interestsLower : ["ai", "python", "remote"];
+  const devpostQuery =
+    effectiveInterests.find((i) => !["remote", "hackathons", "hackathon", "jobs"].includes(i)) || "ai";
+  // Remotive's search parameter does naive substring matching, so short terms like "ai" return unrelated jobs ("sales", "rails").
+  const jobsQuery =
+    effectiveInterests.find(
+      (i) =>
+        i.length >= 4 &&
+        !["remote", "hackathons", "hackathon", "africa", "ethiopia", "jobs", "local ai"].includes(i)
+    ) ||
+    (effectiveInterests.includes("ai") ? "machine learning" : "developer");
+  const hnQuery = `${devpostQuery} hiring`;
+  const ghQuery = effectiveInterests.filter((i) => i !== "remote" && i !== "hackathons").slice(0, 2).join(" ") || "ai";
+
+  const [devpostRes, jobsRes, hnRes, ghRes] = await Promise.allSettled([
+    fetchDevpostHackathons(devpostQuery, { limit: 8, openOnly: true }),
+    fetchRemotiveJobs(jobsQuery, 8),
+    fetchHackerNews(hnQuery, { limit: 6, latest: true }),
+    fetchGitHubRepos(ghQuery, 5)
   ]);
 
+  const sourcesQueried: string[] = [];
+  const warnings: string[] = [];
   const allDocs: DocumentItem[] = [];
-  if (devpostRes.status === "fulfilled") {
-    documentStore.markConnectorSync("devpost", true);
-    allDocs.push(...devpostRes.value);
-  }
-  if (hnRes.status === "fulfilled") {
-    documentStore.markConnectorSync("hn", true);
-    allDocs.push(...hnRes.value);
-  }
-  if (ghRes.status === "fulfilled") {
-    documentStore.markConnectorSync("github", true);
-    allDocs.push(...ghRes.value);
+
+  const handleSettled = (
+    sourceName: PlatformType,
+    label: string,
+    result: PromiseSettledResult<DocumentItem[]>
+  ) => {
+    if (result.status === "fulfilled") {
+      sourcesQueried.push(sourceName);
+      documentStore.markConnectorSync(sourceName, true);
+      allDocs.push(...result.value);
+    } else {
+      const msg = result.reason instanceof Error ? result.reason.message : "Request failed";
+      documentStore.markConnectorSync(sourceName, false, msg);
+      warnings.push(`${label}: ${msg}`);
+    }
+  };
+
+  handleSettled("devpost", "Devpost", devpostRes);
+  handleSettled("jobs", "Remotive Jobs", jobsRes);
+  handleSettled("hn", "Hacker News", hnRes);
+  handleSettled("github", "GitHub", ghRes);
+
+  // Deduplicate by normalized URL
+  const seenUrls = new Set<string>();
+  const uniqueDocs: DocumentItem[] = [];
+  for (const doc of allDocs) {
+    if (!isSafeHttpUrl(doc.url)) continue;
+    const normUrl = doc.url.trim().toLowerCase().replace(/\/+$/, "");
+    if (seenUrls.has(normUrl)) continue;
+    seenUrls.add(normUrl);
+    uniqueDocs.push(doc);
   }
 
-  documentStore.upsert(allDocs);
+  documentStore.upsert(uniqueDocs);
 
-  return allDocs
+  const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const interestMatchers = effectiveInterests.map((interest) => ({
+    interest,
+    regex: new RegExp(`(?:^|[^a-z0-9])${escapeRegex(interest)}(?:[^a-z0-9]|$)`, "i")
+  }));
+
+  const scoredItems = uniqueDocs
     .map((doc): RadarItem => {
-      const text = `${doc.title ?? ""} ${doc.body} ${doc.tags.join(" ")}`.toLowerCase();
-      const matched = interestsLower.filter((interest) => text.includes(interest));
-      const baseScore = doc.platform === "devpost" ? 72 : doc.category === "opportunity" ? 68 : 62;
-      const matchPercentage = Math.min(98, baseScore + matched.length * 7);
+      const text = `${doc.title ?? ""} ${doc.body} ${doc.tags.join(" ")} ${doc.opportunity?.location ?? ""}`;
+      const matched = interestMatchers
+        .filter((m) => m.regex.test(text))
+        .map((m) => m.interest);
+
+      const baseScore =
+        doc.platform === "devpost"
+          ? 70
+          : doc.platform === "jobs"
+            ? 68
+            : doc.category === "opportunity"
+              ? 64
+              : doc.category === "project"
+                ? 60
+                : 56;
+      const urgencyBonus = doc.opportunity?.status === "CLOSING_SOON" ? 6 : 0;
+      const matchPercentage = Math.min(98, baseScore + matched.length * 7 + urgencyBonus);
 
       const type: RadarItem["type"] =
         doc.platform === "devpost"
@@ -1115,9 +1180,13 @@ export async function generateOpportunityRadarLive(
 
       const daysLeft = doc.opportunity?.days_remaining;
       const subtitleParts = [
-        doc.platform.toUpperCase(),
-        daysLeft !== null && daysLeft !== undefined && daysLeft >= 0 ? `${daysLeft}d left` : doc.opportunity?.location || "",
+        doc.platform === "jobs" ? "REMOTE JOBS" : doc.platform.toUpperCase(),
+        daysLeft !== null && daysLeft !== undefined && daysLeft >= 0
+          ? `${daysLeft}d left`
+          : doc.opportunity?.location || "",
+        typeof doc.metadata?.compensation === "string" ? doc.metadata.compensation : "",
         typeof doc.metadata?.stars === "number" ? `★ ${doc.metadata.stars.toLocaleString()}` : "",
+        typeof doc.metadata?.points === "number" ? `▲ ${doc.metadata.points.toLocaleString()}` : "",
         typeof doc.metadata?.prizes === "string" ? doc.metadata.prizes : ""
       ].filter(Boolean);
 
@@ -1127,22 +1196,27 @@ export async function generateOpportunityRadarLive(
         title: doc.title ?? doc.url,
         subtitle: subtitleParts.join(" · "),
         matchPercentage,
-        reason: matched.length > 0
-          ? `Matches your tracked interests: ${matched.slice(0, 4).join(", ")}.`
-          : `Active live ${doc.category} discovered on ${doc.platform.toUpperCase()}.`,
-        badge: doc.opportunity?.status === "CLOSING_SOON"
-          ? "CLOSING SOON"
-          : doc.platform === "devpost"
-            ? "LIVE HACKATHON"
-            : doc.category.toUpperCase(),
+        reason:
+          matched.length > 0
+            ? `Matches your tracked interests: ${matched.slice(0, 4).join(", ")}.`
+            : `Active live ${doc.category} discovered on ${doc.platform === "jobs" ? "Remotive Jobs" : doc.platform.toUpperCase()}.`,
+        badge:
+          doc.opportunity?.status === "CLOSING_SOON"
+            ? "CLOSING SOON"
+            : doc.platform === "devpost"
+              ? "LIVE HACKATHON"
+              : doc.platform === "jobs"
+                ? "LIVE JOB"
+                : doc.category.toUpperCase(),
         deadline: doc.opportunity?.deadline_display ?? undefined,
         prizes: typeof doc.metadata?.prizes === "string" ? doc.metadata.prizes : undefined,
+        matchedInterests: matched,
         document: {
           id: doc.id,
           platform: doc.platform,
           category: doc.category,
           title: doc.title,
-          snippet: doc.body.length > 200 ? `${doc.body.slice(0, 200)}...` : doc.body,
+          snippet: doc.body.length > 220 ? `${doc.body.slice(0, 220)}...` : doc.body,
           author: doc.author,
           author_url: doc.author_url,
           url: doc.url,
@@ -1154,8 +1228,27 @@ export async function generateOpportunityRadarLive(
         }
       };
     })
-    .sort((a, b) => b.matchPercentage - a.matchPercentage)
-    .slice(0, 10);
+    .sort((a, b) => b.matchPercentage - a.matchPercentage);
+
+  // Reserve balanced representation across all live sources (up to 6 per platform, max 24 total)
+  const perPlatformCount = new Map<string, number>();
+  const balanced: RadarItem[] = [];
+  for (const item of scoredItems) {
+    const plat = item.document.platform;
+    const count = perPlatformCount.get(plat) ?? 0;
+    if (count < 6) {
+      perPlatformCount.set(plat, count + 1);
+      balanced.push(item);
+    }
+    if (balanced.length >= 24) break;
+  }
+
+  return {
+    radar: balanced.sort((a, b) => b.matchPercentage - a.matchPercentage),
+    sourcesQueried,
+    warnings,
+    updatedAt: new Date().toISOString()
+  };
 }
 
 /**

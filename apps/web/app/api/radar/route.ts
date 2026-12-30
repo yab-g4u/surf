@@ -11,10 +11,19 @@ export async function GET(request: NextRequest) {
       ? interestsParam.split(",").map((s) => s.trim()).filter(Boolean)
       : ["ai", "python", "remote"];
 
-    const radarItems = await generateOpportunityRadarLive(interests);
-    return NextResponse.json({ radar: radarItems });
+    const response = await generateOpportunityRadarLive(interests);
+    return NextResponse.json(response);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load live radar";
-    return NextResponse.json({ radar: [], error: message }, { status: 500 });
+    return NextResponse.json(
+      {
+        radar: [],
+        sourcesQueried: [],
+        warnings: [],
+        updatedAt: new Date().toISOString(),
+        error: message
+      },
+      { status: 500 }
+    );
   }
 }

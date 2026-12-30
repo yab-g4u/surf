@@ -155,6 +155,15 @@ export interface RadarItem {
   document: SearchResult;
   deadline?: string;
   prizes?: string;
+  matchedInterests?: string[];
+}
+
+export interface RadarResponse {
+  radar: RadarItem[];
+  sourcesQueried: string[];
+  warnings: string[];
+  updatedAt: string;
+  error?: string;
 }
 
 export interface DigestReport {

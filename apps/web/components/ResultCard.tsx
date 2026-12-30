@@ -24,7 +24,10 @@ interface ResultCardProps {
   result: SearchResult;
   selected?: boolean;
   isSaved?: boolean;
+  savedCollection?: string;
+  collections?: string[];
   onSaveToggle?: (result: SearchResult, collection: string) => void;
+  onRemoveSaved?: (id: string) => void;
   onSelectTag?: (tag: string) => void;
 }
 
@@ -60,12 +63,18 @@ export function ResultCard({
   result,
   selected = false,
   isSaved = false,
+  savedCollection,
+  collections,
   onSaveToggle,
+  onRemoveSaved,
   onSelectTag
 }: ResultCardProps) {
   const [showExplanation, setShowExplanation] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const collectionRef = useRef<HTMLDivElement | null>(null);
+
+  const availableCollections = collections && collections.length > 0 ? collections : DEFAULT_COLLECTIONS;
 
   const platformInfo = PLATFORM_META[result.platform] ?? {
     label: result.platform,
@@ -83,6 +92,17 @@ export function ResultCard({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [showExplanation]);
+
+  useEffect(() => {
+    if (!showCollections) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (collectionRef.current && !collectionRef.current.contains(e.target as Node)) {
+        setShowCollections(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showCollections]);
 
   const formattedDate = result.created_at
     ? new Date(result.created_at).toLocaleDateString("en-US", {
@@ -427,7 +447,7 @@ export function ResultCard({
         </div>
 
         {/* Right Action: Save Bookmark */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" ref={collectionRef}>
           <button
             type="button"
             onClick={() => setShowCollections(!showCollections)}
@@ -436,7 +456,11 @@ export function ResultCard({
                 ? "border-amber-300 bg-amber-50 text-amber-700"
                 : "border-zinc-200 bg-white text-zinc-400 hover:border-zinc-300 hover:text-zinc-700"
             }`}
-            title={isSaved ? "Saved to collection" : "Save result"}
+            title={
+              isSaved
+                ? `Saved in ${savedCollection || "Saved"}`
+                : "Save result to collection"
+            }
           >
             {isSaved ? (
               <BookmarkCheck className="h-4 w-4 text-amber-600" />
@@ -447,24 +471,52 @@ export function ResultCard({
 
           {/* Collection Picker Dropdown */}
           {showCollections && (
-            <div className="absolute right-0 top-full mt-1.5 z-30 w-44 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-elevated animate-fade-in">
+            <div className="absolute right-0 top-full mt-1.5 z-30 w-52 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-elevated animate-fade-in">
               <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Save to Collection
+                {isSaved ? "Move to Collection" : "Save to Collection"}
               </p>
-              {DEFAULT_COLLECTIONS.map((col) => (
-                <button
-                  key={col}
-                  type="button"
-                  onClick={() => {
-                    onSaveToggle?.(result, col);
-                    setShowCollections(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-zinc-700 hover:bg-zinc-100"
-                >
-                  <span>{col}</span>
-                  {isSaved && <Check className="h-3 w-3 text-zinc-400" />}
-                </button>
-              ))}
+              <div className="max-h-56 overflow-y-auto space-y-0.5">
+                {availableCollections.map((col) => {
+                  const isCurrent = isSaved && savedCollection === col;
+                  return (
+                    <button
+                      key={col}
+                      type="button"
+                      onClick={() => {
+                        onSaveToggle?.(result, col);
+                        setShowCollections(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition ${
+                        isCurrent
+                          ? "bg-amber-50 text-amber-900 font-medium"
+                          : "text-zinc-700 hover:bg-zinc-100"
+                      }`}
+                    >
+                      <span className="truncate">{col}</span>
+                      {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {isSaved && (
+                <div className="mt-1 border-t border-zinc-100 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRemoveSaved) {
+                        onRemoveSaved(result.id);
+                      } else if (savedCollection) {
+                        onSaveToggle?.(result, savedCollection);
+                      }
+                      setShowCollections(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 transition"
+                  >
+                    <span>Remove from Saved</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
