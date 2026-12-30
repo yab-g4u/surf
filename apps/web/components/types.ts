@@ -1,16 +1,18 @@
-export type PlatformType = "reddit" | "telegram" | "x" | "devpost" | "linkedin" | "github" | "web";
-export type DocumentCategory =
-  | "article"
-  | "deep-dive"
-  | "repo"
-  | "project"
-  | "paper"
-  | "discussion"
-  | "tool"
-  | "opportunity"
-  | "person"
-  | "topic";
-export type CategoryType = "all" | DocumentCategory;
+export type PlatformType =
+  | "reddit"
+  | "telegram"
+  | "x"
+  | "devpost"
+  | "linkedin"
+  | "github"
+  | "hn"
+  | "devto"
+  | "stackoverflow"
+  | "arxiv"
+  | "npm"
+  | "jobs"
+  | "web";
+export type CategoryType = "all" | "opportunity" | "discussion" | "project" | "person" | "topic";
 
 export type OpportunityStatus = "OPEN" | "CLOSING_SOON" | "CLOSED" | "UPCOMING" | "ROLLING" | "UNKNOWN";
 
@@ -69,14 +71,13 @@ export interface MatchBreakdown {
 export interface SearchResult {
   id: string;
   platform: PlatformType;
-  category: DocumentCategory;
+  category: "opportunity" | "discussion" | "project" | "person" | "topic";
   title: string | null;
   snippet: string;
   body?: string;
   author: string | null;
   author_url: string | null;
   url: string;
-  canonical_url?: string;
   created_at: string | null;
   tags: string[];
   score: number;
@@ -110,35 +111,8 @@ export interface SearchResponse {
   temporalIntent?: TemporalIntentInfo;
   total: number;
   results: SearchResult[];
-  liveDiscovery?: {
-    enabled: boolean;
-    ok: boolean;
-    fetched: number;
-    accepted: number;
-    ingested: number;
-    cached: boolean;
-    latencyMs: number;
-    intent?: string;
-    statusCode?: number;
-    statusLabel?: string;
-    errorCode?: string;
-    error?: string;
-  };
-  debug?: {
-    rawQuery: string;
-    expandedSearxngQuery?: string;
-    intent?: string;
-    timeRange?: string;
-    topCandidates: {
-      doc_id: string;
-      source: PlatformType;
-      canonical_url: string;
-      bm25_score: number;
-      vector_score: number;
-      rrf_score: number;
-      final_score: number;
-    }[];
-  };
+  sourcesQueried?: string[];
+  warnings?: string[];
 }
 
 export interface SavedItem {
@@ -153,11 +127,9 @@ export interface AskSurfCitation {
   sourceIndex: number;
   id: string;
   title: string;
-  platform: PlatformType;
-  category: DocumentCategory;
+  platform: string;
   author: string | null;
   url: string;
-  canonicalUrl?: string;
   snippet: string;
 }
 
@@ -168,21 +140,8 @@ export interface AskSurfResponse {
   bulletPoints: string[];
   citations: AskSurfCitation[];
   synthesizedFromCount: number;
-  liveDiscovery?: SearchResponse["liveDiscovery"];
-}
-
-export interface SearxngHealthInfo {
-  status: "unconfigured" | "connected" | "unreachable";
-  ok: boolean;
-  configured: boolean;
-  statusCode?: number;
-  rawResults: number;
-  latencyMs: number;
-  message: string;
-  unresponsiveEngines?: string[];
-  errorCode?: string;
+  groundedWebCount?: number;
   error?: string;
-  checkedAt: string;
 }
 
 export interface RadarItem {
@@ -229,8 +188,10 @@ export interface ConnectedSource {
   name: string;
   documentCount: number;
   lastSync: string;
-  status: "active" | "syncing" | "idle";
+  status: "active" | "syncing" | "idle" | "error";
   description: string;
+  mode?: "direct_api" | "web_grounding";
+  error?: string;
 }
 
 export interface PersonProfile {

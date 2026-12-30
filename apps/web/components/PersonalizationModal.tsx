@@ -17,45 +17,35 @@ interface PersonalizationModalProps {
 }
 
 const ROLES = [
-  "Software & AI Engineer",
-  "Systems & Infrastructure Engineer",
-  "Backend / Cloud / SRE",
-  "Frontend / Mobile / Graphics",
-  "Researcher / Student"
+  "AI Engineer",
+  "Student / Researcher",
+  "Startup Founder",
+  "Systems & Rust Builder",
+  "Full-Stack Developer"
 ];
 
 const LOCATIONS = [
-  "Global Remote",
   "Addis Ababa, Ethiopia",
   "Nairobi, Kenya",
-  "East Africa (Remote)"
+  "East Africa (Remote)",
+  "Global Remote"
 ];
 
 const ALL_INTERESTS = [
-  "Systems",
-  "Distributed Systems",
-  "Databases",
-  "Compilers",
-  "Linux",
-  "Networking",
-  "Backend",
-  "Kubernetes",
-  "Security",
-  "Observability",
-  "Frontend",
-  "TypeScript",
-  "WebGPU",
   "AI",
-  "LLMs",
-  "Inference",
-  "RAG",
-  "Fine-Tuning",
-  "MLOps",
-  "Open Source",
-  "Rust",
-  "Go",
   "Python",
-  "Hackathons"
+  "Remote",
+  "Africa",
+  "Ethiopia",
+  "Hackathons",
+  "Agents",
+  "Robotics",
+  "Local AI",
+  "Voice AI",
+  "Rust",
+  "Machine Learning",
+  "Edge AI",
+  "Computer Vision"
 ];
 
 export function PersonalizationModal({

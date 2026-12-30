@@ -1,17 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
-import { generateSurfDigest, ingestFromSearxng } from "@/lib/search";
-import { ensureSearxngScheduler } from "@/lib/searxng";
+import { NextResponse } from "next/server";
+import { generateSurfDigestLive } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  ensureSearxngScheduler(() => ingestFromSearxng());
-
-  if (searchParams.get("refresh") === "true") {
-    await ingestFromSearxng();
+export async function GET() {
+  try {
+    const digest = await generateSurfDigestLive();
+    return NextResponse.json(digest);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to generate live digest";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  const digest = generateSurfDigest();
-  return NextResponse.json(digest);
 }

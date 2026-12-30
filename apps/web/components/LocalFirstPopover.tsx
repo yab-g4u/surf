@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ShieldCheck, HardDrive, Cpu, Search, Database, X } from "lucide-react";
+import { HardDrive, Cpu, Search, Database, X } from "lucide-react";
 
 interface LocalFirstPopoverProps {
   isOpen: boolean;
@@ -32,7 +32,7 @@ export function LocalFirstPopover({ isOpen, onClose }: LocalFirstPopoverProps) {
       <div className="mb-3 flex items-start justify-between border-b border-zinc-100 pb-2.5">
         <div className="flex items-center gap-2">
           <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="font-semibold text-zinc-900">Local-First Architecture</span>
+          <span className="font-semibold text-zinc-900">Live Hybrid Architecture</span>
         </div>
         <button
           type="button"
@@ -44,33 +44,33 @@ export function LocalFirstPopover({ isOpen, onClose }: LocalFirstPopoverProps) {
       </div>
 
       <p className="mb-3.5 text-zinc-600 leading-relaxed text-[11px]">
-        Your personal index and queries execute 100% locally. Zero telemetry, no external ad trackers, and no third-party cloud vector stores.
+        Surf queries real developer APIs and Google Search grounding on demand, then ranks live results with BM25, semantic overlap, and Reciprocal Rank Fusion.
       </p>
 
       <div className="space-y-2 rounded-lg border border-zinc-100 bg-zinc-50 p-2.5 font-mono text-[11px]">
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
-            <Database className="h-3 w-3 text-zinc-400" /> Index
+            <Database className="h-3 w-3 text-zinc-400" /> Direct APIs
           </span>
-          <span className="font-medium text-zinc-800">Local Memory Store</span>
+          <span className="font-medium text-zinc-800">Devpost, Remotive, GitHub, HN, SO, arXiv, npm</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
-            <Search className="h-3 w-3 text-zinc-400" /> Discovery
+            <Search className="h-3 w-3 text-zinc-400" /> Web Search
           </span>
-          <span className="font-medium text-zinc-800">Self-Hosted SearXNG</span>
+          <span className="font-medium text-zinc-800">Google Search Grounding</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
             <Cpu className="h-3 w-3 text-zinc-400" /> Fusion
           </span>
-          <span className="font-medium text-zinc-800">BM25 + RRF</span>
+          <span className="font-medium text-zinc-800">Reciprocal Rank Fusion</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-zinc-500 flex items-center gap-1.5">
-            <HardDrive className="h-3 w-3 text-zinc-400" /> Embeddings
+            <HardDrive className="h-3 w-3 text-zinc-400" /> Saved Items
           </span>
-          <span className="font-medium text-zinc-800">Local 384-dim Hash</span>
+          <span className="font-medium text-zinc-800">Browser localStorage</span>
         </div>
       </div>
     </div>

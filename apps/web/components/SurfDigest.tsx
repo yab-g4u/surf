@@ -109,19 +109,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
             </div>
           </div>
 
-          {digest.opportunities.length === 0 &&
-          digest.discussions.length === 0 &&
-          digest.projects.length === 0 &&
-          digest.people.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
-              <Newspaper className="mx-auto mb-3 h-7 w-7 text-zinc-300" />
-              <p className="text-sm font-medium text-zinc-800">Your digest is empty</p>
-              <p className="mt-1 text-xs text-zinc-500 max-w-md mx-auto">
-                Run live discovery from Sources or perform a search with SearXNG configured to generate your briefing from real indexed sources.
-              </p>
-            </div>
-          ) : (
-            <>
           {/* Section 1: OPPORTUNITIES */}
           <section className="space-y-4">
             <div className="flex items-center gap-2 border-b border-zinc-200 pb-2">
@@ -131,9 +118,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
               </h2>
             </div>
 
-            {digest.opportunities.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-3">No opportunities indexed yet.</p>
-            ) : (
             <div className="space-y-3">
               {digest.opportunities.map((opp) => (
                 <article
@@ -176,7 +160,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
                 </article>
               ))}
             </div>
-            )}
           </section>
 
           {/* Section 2: DISCUSSIONS */}
@@ -188,9 +171,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
               </h2>
             </div>
 
-            {digest.discussions.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-3">No discussions indexed yet.</p>
-            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {digest.discussions.map((disc) => (
                 <article
@@ -231,7 +211,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
                 </article>
               ))}
             </div>
-            )}
           </section>
 
           {/* Section 3: PROJECTS */}
@@ -243,9 +222,6 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
               </h2>
             </div>
 
-            {digest.projects.length === 0 ? (
-              <p className="text-xs text-zinc-500 py-3">No projects indexed yet.</p>
-            ) : (
             <div className="space-y-3">
               {digest.projects.map((proj) => (
                 <article
@@ -285,10 +261,7 @@ export function SurfDigest({ savedIds, onSaveToggle }: SurfDigestProps) {
                 </article>
               ))}
             </div>
-            )}
           </section>
-            </>
-          )}
         </div>
       ) : null}
     </div>

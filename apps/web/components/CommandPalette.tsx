@@ -14,8 +14,7 @@ import {
   Sliders,
   ArrowRight,
   CornerDownLeft,
-  X,
-  Globe
+  X
 } from "lucide-react";
 
 interface CommandPaletteProps {
@@ -61,17 +60,6 @@ export function CommandPalette({
       icon: Search,
       action: () => {
         onNavigate("search");
-        onClose();
-      }
-    },
-    {
-      id: "nav-web",
-      title: "Web Search (SearXNG)",
-      subtitle: "Live web, news, and image search with pagination",
-      category: "Navigation",
-      icon: Globe,
-      action: () => {
-        onNavigate("web");
         onClose();
       }
     },
@@ -154,8 +142,8 @@ export function CommandPalette({
     },
     {
       id: "nav-sources",
-      title: "Connected Sources & Live Discovery",
-      subtitle: "Manage SearXNG discovery, GitHub, Reddit, X, LinkedIn, Devpost, and Telegram",
+      title: "Connected Sources & SQLite Index",
+      subtitle: "Manage Reddit, Telegram, Devpost, X, and LinkedIn data",
       category: "Tools",
       icon: HardDrive,
       action: () => {

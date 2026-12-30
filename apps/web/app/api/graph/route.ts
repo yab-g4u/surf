@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
-import { getKnowledgeGraph } from "@/lib/search";
+import { getKnowledgeGraphLive } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const graph = getKnowledgeGraph();
-  return NextResponse.json(graph);
+  try {
+    const graph = await getKnowledgeGraphLive();
+    return NextResponse.json(graph);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to build live knowledge graph";
+    return NextResponse.json({ nodes: [], links: [], error: message }, { status: 500 });
+  }
 }
